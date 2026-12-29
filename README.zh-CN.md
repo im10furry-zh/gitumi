@@ -1,5 +1,7 @@
 # Gitumi
 
+[![CI](https://github.com/im10furry-zh/gitumi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/im10furry-zh/gitumi/actions/workflows/ci.yml)
+
 **输入用户名，看参与过哪些项目。输入仓库名，看谁在为它提交改动。**
 
 Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成一个瀑布流网页。部署一次，访客打开链接就能浏览。

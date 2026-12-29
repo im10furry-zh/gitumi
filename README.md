@@ -1,5 +1,7 @@
 # Gitumi
 
+[![CI](https://github.com/im10furry-zh/gitumi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/im10furry-zh/gitumi/actions/workflows/ci.yml)
+
 **See where a developer contributes and who contributes to a project.**
 
 Enter a username or paste a repository URL. Gitumi shows public GitHub pull requests and GitLab merge requests in a web feed you can host yourself.

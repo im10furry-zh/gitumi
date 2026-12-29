@@ -12,11 +12,43 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 )
+
+func TestEmbeddedFrontend(t *testing.T) {
+	t.Setenv("GITUMI_USER", "alice")
+	db := testStore(t)
+	if err := db.save("alice", feed{User: profile{Login: "alice"}, Items: []pull{}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	a := app{db: db}
+	h := a.routes()
+	if w := getResult(h, "/healthz"); w.Code != http.StatusNoContent {
+		t.Fatalf("health check returned %d", w.Code)
+	}
+	w := getResult(h, "/u/alice")
+	page := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(page, `id="initial-feed"`) {
+		t.Fatal("built page did not include the cached feed")
+	}
+	// Follow the links emitted by Vite, including their content hashes.
+	links := regexp.MustCompile(`(?:src|href)="(/assets/[^"]+\.(js|css))"`).FindAllStringSubmatch(page, -1)
+	found := map[string]bool{}
+	for _, match := range links {
+		asset := getResult(h, match[1])
+		if asset.Code != http.StatusOK || asset.Body.Len() == 0 || strings.HasPrefix(asset.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("missing embedded asset %s", match[1])
+		}
+		found[match[2]] = true
+	}
+	if !found["js"] || !found["css"] {
+		t.Fatal("missing production script or stylesheet")
+	}
+}
 
 func TestSearchPages(t *testing.T) {
 	t.Setenv("GITUMI_PUBLIC_URL", "https://public.example")

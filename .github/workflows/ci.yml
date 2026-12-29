@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Web, Workers and Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Check GitHub Actions
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check formatting, lint, types, tests and Cloudflare bundle
+        run: pnpm check
+      - name: Check Go formatting and modules
+        run: |
+          unformatted=$(gofmt -l ./*.go)
+          if [[ -n "$unformatted" ]]; then
+            printf 'Run gofmt on these files\n%s\n' "$unformatted"
+            exit 1
+          fi
+          go mod download
+          go mod verify
+          go mod tidy -diff
+      # Go embeds the Vite bundle produced by pnpm check.
+      - name: Vet and test Go with the race detector
+        run: |
+          go vet ./...
+          go test -race -count=1 -cover ./...
+      - name: Check Compose and tracked files
+        run: |
+          docker compose config --quiet
+          git diff --exit-code
+          ignored=$(git ls-files -ci --exclude-standard)
+          if [[ -n "$ignored" ]]; then
+            printf '%s\n' "$ignored"
+            echo "::error::Remove local configuration or generated files from the commit."
+            exit 1
+          fi
+
+  docker:
+    name: Docker (linux/${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read image version
+        id: image
+        run: |
+          version=$(jq -er '.version' package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag and package.json versions must match."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "IMAGE=gitumi:$version" >> "$GITHUB_ENV"
+          echo "ARCHIVE=gitumi-$version-linux-$ARCH.tar.gz" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build native Linux image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          tags: gitumi:${{ steps.image.outputs.version }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.image.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          load: true
+          provenance: false
+          cache-from: type=gha,scope=gitumi-${{ matrix.arch }}
+          cache-to: type=gha,scope=gitumi-${{ matrix.arch }},mode=max
+      - name: Test Docker archive and start the web server
+        run: |
+          docker save "$IMAGE" | gzip -n > "$ARCHIVE"
+          docker load -i "$ARCHIVE"
+          test "$(docker inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = "linux/$ARCH"
+          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "65532:65532"
+          docker run -d --name gitumi-test --read-only --cap-drop ALL \
+            --security-opt no-new-privileges -p 127.0.0.1:8787:8787 \
+            -e GITUMI_USER=example/demo "$IMAGE"
+          trap 'docker logs gitumi-test; docker rm -fv gitumi-test' EXIT
+          url=http://127.0.0.1:8787
+          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "$url/healthz"
+          docker exec gitumi-test /gitumi healthcheck
+          curl -fsS "$url/api/sources" | jq -e 'any(.[]; .id == "gitlab")'
+          curl -fsS "$url/sitemap.xml" | grep -F '/r/example/demo'
+          curl -fsS "$url/licenses" -o "$RUNNER_TEMP/licenses"
+          grep -q 'MIT License' "$RUNNER_TEMP/licenses"
+          sha256sum "$ARCHIVE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Store the verified image for the release job
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-${{ matrix.arch }}
+          path: ${{ env.ARCHIVE }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

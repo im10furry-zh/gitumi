@@ -4,7 +4,7 @@
 
 **输入用户名，看参与过哪些项目。输入仓库名，看谁在为它提交改动。**
 
-Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成一个瀑布流网页。部署一次，访客打开链接就能浏览。
+Gitumi（吉图米）把 GitHub 和 GitLab 上的公开 PR、MR 和 Issue 整理成开发者或项目主页。部署一次，访客打开链接就能浏览。
 
 [在线体验](https://gitumi.im10furry.cn/) · [English](README.md) · [Docker 部署](#docker) · [Cloudflare 部署](#cloudflare) · [MIT 许可](LICENSE)
 
@@ -23,13 +23,16 @@ Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成�
 | --- | --- |
 | `im10furry-zh` | 在「统计分析」中查看这个账号给哪些仓库提过 PR，哪些已经合并。 |
 | `vitejs/vite` | 浏览[项目贡献者排行](.github/images/zh-project.png)，排除机器人，按作者查看具体改动。 |
+| `vitejs/vite#24653` | 直接查看一条 Issue。也可以粘贴 GitHub 或 GitLab 的 Issue 链接。 |
 | `https://gitlab.com/gitlab-examples/nodejs` | 查看项目 README、按作者筛选 MR，或订阅整个项目的 RSS。 |
+
+打开 **Issues**，查看开发者发起的议题或仓库收到的问题。按作者、仓库或标签筛选，也可以订阅独立的 Issue RSS，或跳转到源站新建 Issue。议题和代码改动分别统计。
 
 想找某次改动，可以按日期、状态、标签和改动行数筛选。时间轴记录每条 PR 或 MR 的创建、合并和关闭时间。「同步记录」还可以回看站点过去保存的快照。
 
 ## 把成果放进自己的 README
 
-打开一条 PR、贡献卡片或 Star 图，选择 **MD → 下载 Markdown 和配图**。解压后把 PNG 放在自己仓库的 README 旁边，粘贴导出的 Markdown 即可。图片保留导出时的数据，原站离线后仍然可以查看。
+打开一条 PR、贡献卡片或 Star 图，在「复制」里选择链接、图片或 Markdown。需要打包时，选择 **下载 → Markdown 图文包**。解压后把 PNG 放在自己仓库的 README 旁边，粘贴导出的 Markdown 即可。图片保留导出时的数据，原站离线后仍然可以查看。
 
 | [PR 卡片 · monero-gui #4820](https://github.com/monero-project/monero-gui/pull/4820) | [Star 趋势 · Vite](https://github.com/vitejs/vite) |
 | --- | --- |
@@ -43,7 +46,7 @@ Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成�
 
 点击[一键部署](https://deploy.workers.cloudflare.com/?url=https://github.com/im10furry-zh/gitumi)，把 `GITUMI_USER` 填成 GitHub 用户名或 `owner/repo`。确认 Worker 和 D1 数据库后，打开生成的 `workers.dev` 地址。
 
-可使用 [Workers 免费额度](https://developers.cloudflare.com/workers/platform/limits/)和 [D1 免费额度](https://developers.cloudflare.com/d1/platform/pricing/)。云端每个账号或项目读取最近 100 条公开记录，首次访问时自动建表。
+可使用 [Workers 免费额度](https://developers.cloudflare.com/workers/platform/limits/)和 [D1 免费额度](https://developers.cloudflare.com/d1/platform/pricing/)。首次访问时自动建表。两种部署方式默认读取最近 100 条公开 PR 或 MR，按需翻页，最多 1,000 条。刷新时更新最新一页，结果范围仍有重叠时保留较早页面上次读取的状态。
 
 ### Docker
 
@@ -59,6 +62,12 @@ docker run -d --name gitumi --restart unless-stopped \
 也可以在源码根目录执行 `docker compose up -d --build`。
 
 打开 [localhost:8787](http://127.0.0.1:8787/)。SQLite 数据保存在 `/data`。对外开放时，将网站域名通过 HTTPS 反向代理到本机端口，并把 `GITUMI_PUBLIC_URL` 设为公开访问地址。
+
+## 可选的 GitHub 登录
+
+默认支持匿名浏览。若想让访客使用自己的 [GitHub API 额度](https://docs.github.com/zh/rest/using-the-rest-api/rate-limits-for-the-rest-api?apiVersion=2026-03-10)，可以[注册 OAuth App](https://github.com/settings/applications/new)，将回调地址设为 `https://你的域名/oauth/github/callback`。Workers 里设置 `GITUMI_OAUTH_CLIENT_ID`，并将 `GITUMI_OAUTH_CLIENT_SECRET` 保存为机密变量。使用 Compose 时通过服务端环境变量传入这两项，同时将 `GITUMI_PUBLIC_URL` 设置为完整的 HTTPS 站点地址。
+
+Gitumi 只读公开数据，不申请额外权限。服务端通过 PKCE 流程交换一次授权码，返回用户令牌后不保存。登录后，当前标签页直接向 GitHub 发送授权请求。令牌和登录期间的快照只在内存中保留，不写入 Cookie、站点数据库或浏览器持久存储。退出、刷新或关闭标签页会清除本地会话。要撤销应用授权，请到 [GitHub 设置](https://github.com/settings/applications)。反向代理不要记录回调查询参数或令牌响应。
 
 ## 配置
 

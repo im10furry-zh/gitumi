@@ -31,6 +31,7 @@ type summary struct {
 
 type snapshot struct {
 	feed
+	Limit   int                `json:"limit"`
 	ID      int64              `json:"id"`
 	At      string             `json:"at"`
 	Warning string             `json:"warning,omitempty"`
@@ -52,9 +53,10 @@ func openStore(path string) (*store, error) {
             partial INTEGER, body BLOB NOT NULL);
         CREATE INDEX IF NOT EXISTS latest ON snapshots(login,id DESC);
         CREATE TABLE IF NOT EXISTS profile_times(login TEXT PRIMARY KEY COLLATE NOCASE,checked INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS project_meta(repo TEXT PRIMARY KEY COLLATE NOCASE,checked INTEGER NOT NULL,body BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS issue_pages(key TEXT PRIMARY KEY COLLATE NOCASE,checked INTEGER NOT NULL,body BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS readmes(repo TEXT PRIMARY KEY COLLATE NOCASE,checked INTEGER NOT NULL,body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS lab_avatars(login TEXT PRIMARY KEY COLLATE NOCASE,src TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS lab_metadata(name TEXT PRIMARY KEY COLLATE NOCASE,checked INTEGER NOT NULL,body BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS changes(
             ref TEXT PRIMARY KEY, body BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS documents(ref TEXT PRIMARY KEY, markdown TEXT NOT NULL);
@@ -125,7 +127,7 @@ func (s *store) save(login string, f feed, now time.Time) error {
 func ref(p pull) string     { return fmt.Sprintf("%s#%d", p.Repo, p.Number) }
 func version(p pull) string { return ref(p) + "@" + p.Updated }
 
-func (s *store) read(login string, id int64) (snapshot, error) {
+func (s *store) readFeed(login string, id int64) (snapshot, error) {
 	var out snapshot
 	var data []byte
 	err := s.QueryRow(`SELECT id,synced,body FROM snapshots WHERE login=? AND (?=0 OR id=?) ORDER BY id DESC LIMIT 1`,
@@ -136,6 +138,23 @@ func (s *store) read(login string, id int64) (snapshot, error) {
 	if err = json.Unmarshal(data, &out.feed); err != nil {
 		return out, err
 	}
+	// Older snapshots have no explicit page count.
+	if out.Pages == 0 {
+		out.Pages = max(1, (len(out.Items)+99)/100)
+	}
+	out.Limit = 1000
+	if !bytes.Contains(data, []byte(`"hasMore":`)) {
+		out.HasMore = out.Pages < 10 && out.Pages*100 < out.Total
+	}
+	return out, nil
+}
+
+func (s *store) read(login string, id int64) (snapshot, error) {
+	out, err := s.readFeed(login, id)
+	if err != nil {
+		return out, err
+	}
+	var data []byte
 	out.Changes = map[string]changes{}
 	// A single query also covers snapshots with hundreds of pull requests.
 	versions := make([]string, len(out.Items))

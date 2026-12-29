@@ -12,7 +12,7 @@ export { keyFor, type PR, type Diff, type State, type Feed } from "../../../shar
 
 export type Status = State | "all"
 export type Sort = keyof typeof sorts
-export type Tab = "flow" | "stats" | "stars" | "timeline"
+export type Tab = "flow" | "stats" | "stars" | "timeline" | "issues"
 export type CardStyle = "paper" | "ink" | "classic"
 export type Theme = "night" | "sunset" | "day"
 export type Layout = "grid" | "list" | "stream"

@@ -33,7 +33,7 @@ import {
     SlidersHorizontal,
 } from "lucide-react"
 import { Avatar, Github, Popup, Option } from "../../components/Shell"
-import { useUI, useDiff, canPreload, useFields } from "../../app/store"
+import { useUI, useDiff, watchPreview, useFields } from "../../app/store"
 import { PullArtwork } from "../../components/PullArtwork"
 import { closePull, openPull, selectTimeline } from "../../app/router"
 import { noun, repoLeaf, projectOwner, sign, gitlab } from "../../lib/source"
@@ -42,6 +42,8 @@ import { shareUrl, prHash, routeFor, prPath } from "../../lib/links"
 import { switchView, switchArtwork, dismissDialog } from "../../lib/motion"
 import { Fade } from "../../components/Fade"
 import { ShareTools } from "../../components/ShareTools"
+import { ManualCopy } from "../../components/ShareMenu"
+import { useFeedback } from "../../lib/clipboard"
 import {
     excludeBots,
     matchesSelection,
@@ -367,7 +369,7 @@ function DiffStats({ p, full = false }: { p: PR; full?: boolean }) {
     const key = keyFor(p)
     const d = useDiff((s) => s.data[key]) ?? feed.changes[key]
     useEffect(() => {
-        if (!d && !full && canPreload(p, feed)) useDiff.getState().fetch(p, feed)
+        if (!d && !full) return watchPreview(p, feed)
     }, [p, d, feed, full])
     const greens = d ? Math.round((d.additions / Math.max(1, d.additions + d.deletions)) * 5) : 0
     return (
@@ -652,21 +654,15 @@ export function Details({ p }: { p: PR }) {
         const route = routeFor(new URL(location.href))
         return (route.tab === "flow" && route.card ? route.card : card) === "ink"
     })
-    const [copy, setCopy] = useState("")
+    const { message, copy } = useFeedback()
+    const [manual, showManual] = useState(false)
+    const copyButton = useRef<HTMLButtonElement>(null)
     const close = () => dismissDialog(ref.current, closePull)
     useEffect(() => {
         const dialog = ref.current!
         dialog.showModal()
         return () => dialog.close()
     }, [])
-    async function copyLink() {
-        try {
-            await navigator.clipboard.writeText(urlFor(p))
-            setCopy("已复制")
-        } catch {
-            setCopy(urlFor(p))
-        }
-    }
     return (
         <dialog
             className="pull-dialog"
@@ -725,10 +721,26 @@ export function Details({ p }: { p: PR }) {
                     <Description p={p} />
                 </Suspense>
                 <div className="dialog-actions">
-                    <button className="control" onClick={copyLink}>
-                        {copy === "已复制" ? <Check size={16} /> : <Copy size={16} />}
-                        {copy === "已复制" ? t("已复制") : copy || t("复制 GitHub 链接")}
+                    <button
+                        className="control origin-copy"
+                        ref={copyButton}
+                        aria-live="polite"
+                        aria-label={t(message || "复制 GitHub 链接")}
+                        data-copied={message === "已复制" || undefined}
+                        onClick={() => void copy(urlFor(p), () => showManual(true))}
+                    >
+                        <span>
+                            <Copy size={16} />
+                            {t("复制 GitHub 链接")}
+                        </span>
+                        <span>
+                            <Check size={16} />
+                            {t("已复制")}
+                        </span>
                     </button>
+                    {manual && (
+                        <ManualCopy anchor={copyButton} text={urlFor(p)} close={() => showManual(false)} />
+                    )}
                     <a className="primary" href={urlFor(p)} target="_blank" rel="noreferrer">
                         <Github />
                         {t("在 GitHub 查看")}

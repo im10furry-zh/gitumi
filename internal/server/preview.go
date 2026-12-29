@@ -46,13 +46,16 @@ func reviewTotal(link string, n int) *int {
 }
 
 func (a *app) extrasAvailable(ctx context.Context) bool {
-	return ctx.Err() == nil && !time.Now().Before(a.blockedUntil) &&
-		(a.gh.reserve == nil || a.gh.reserve.Load() <= time.Now().Unix())
+	return ctx.Err() == nil && a.gh.detailRetry() <= time.Now().Unix()
 }
 
 // Language proportions are repository-wide, so all visible cards share one refresh.
 func (a *app) enrich(ctx context.Context, p pull, c *changes) {
 	if c.Languages == nil {
+		release, err := a.requests.acquire(ctx, "languages:"+p.Repo)
+		if err != nil {
+			return
+		}
 		var stamp int64
 		var raw []byte
 		if a.db.QueryRow("SELECT at,body FROM repo_languages WHERE repo=?", p.Repo).Scan(&stamp, &raw) == nil {
@@ -64,10 +67,9 @@ func (a *app) enrich(ctx context.Context, p pull, c *changes) {
 				c.Languages = langs
 				data, _ := json.Marshal(langs)
 				_, _ = a.db.Exec("INSERT OR REPLACE INTO repo_languages VALUES(?,?,?)", p.Repo, time.Now().Unix(), data)
-			} else if err == errQuota {
-				a.blockedUntil = a.gh.detailRetry()
 			}
 		}
+		release()
 	}
 	if c.ReviewCount != nil || !a.extrasAvailable(ctx) {
 		return
@@ -77,7 +79,5 @@ func (a *app) enrich(ctx context.Context, p pull, c *changes) {
 	path := fmt.Sprintf("/repos/%s/pulls/%d/reviews?per_page=1", p.Repo, p.Number)
 	if err := a.gh.getPage(ctx, path, &reviews, &links); err == nil {
 		c.ReviewCount = reviewTotal(links, len(reviews))
-	} else if err == errQuota {
-		a.blockedUntil = a.gh.detailRetry()
 	}
 }

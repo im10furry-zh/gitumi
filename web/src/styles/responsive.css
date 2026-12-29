@@ -867,9 +867,86 @@
         right: 0;
     }
 }
+@media (min-width: 730px) and (max-width: 1150px) {
+    .head {
+        gap: 16px;
+    }
+    .tools {
+        gap: 3px;
+    }
+    .head nav {
+        gap: 12px;
+    }
+}
+@media (max-width: 540px) {
+    .tools :is(.rss, .looks, .lang-popup, .github-session) {
+        position: static;
+    }
+    .head .tools :is(.rss, .looks, .lang-popup, .github-session) .menu {
+        right: 0;
+        top: 56px;
+        max-width: 100%;
+    }
+}
 @media (prefers-reduced-motion: reduce) {
     * {
         animation: none !important;
         transition: none !important;
+    }
+}
+@media (min-width: 986px) and (max-width: 1320px) {
+    .head nav {
+        gap: 16px;
+    }
+    .head .tools {
+        gap: 5px;
+    }
+    .head {
+        gap: 16px;
+    }
+    .head .account input {
+        width: 142px;
+    }
+    .head .tools > i {
+        display: none;
+    }
+}
+@media (min-width: 730px) and (max-width: 1120px) {
+    .head .looks > .control span,
+    .head .looks > .control svg + span + svg,
+    .head nav svg {
+        display: none;
+    }
+    .head nav {
+        gap: 12px;
+    }
+    .head .account input {
+        width: 122px;
+    }
+}
+@media (min-width: 730px) and (max-width: 885px) {
+    .head nav {
+        display: none;
+    }
+    .head .tools {
+        width: 100%;
+        gap: 8px;
+    }
+    .head .mobile-menu {
+        display: block;
+        order: -1;
+        margin-right: auto;
+    }
+    .head .mobile-menu .menu {
+        right: auto;
+        left: 0;
+    }
+    .head .account input {
+        width: 165px;
+    }
+}
+@media (max-width: 540px) {
+    .head .tools {
+        gap: clamp(4px, 1.8vw, 9px);
     }
 }

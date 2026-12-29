@@ -5,9 +5,9 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import type { StarData, StarPoint } from "../../shared/api.ts"
-import { validProject } from "../../shared/source.ts"
-import { ApiError, nowSeconds, type Platform } from "./platform.ts"
+import type { StarData, StarPoint } from "../api.ts"
+import { validProject } from "../source.ts"
+import { ApiError, nowSeconds, type Platform } from "./client.ts"
 import { project } from "./providers.ts"
 
 const day = 86400
@@ -90,7 +90,12 @@ async function ghHistory(api: Platform, data: StarData, created: string, days: n
         }
     }
     if (changed) await api.store.put(key, history)
-    if (!history.weeks.length) return false
+    if (!history.weeks.length) {
+        const last = await api.store.get<History>(key, true)
+        if (!last?.weeks.length) return false
+        Object.assign(history, last)
+        data.warning = "当前显示缓存数据"
+    }
     const { metric, points } = ghPoints(history, data.total, created, days)
     if (!points.length) return false
     data.source = "github"
@@ -99,7 +104,7 @@ async function ghHistory(api: Platform, data: StarData, created: string, days: n
     data.observed = history.at
     data.partial = needs()
     data.more = data.partial && !unavailable
-    if (unavailable) data.warning = "仅显示已获取的历史，稍后可继续加载"
+    if (unavailable && !data.warning) data.warning = "仅显示已获取的历史，稍后可继续加载"
     return true
 }
 

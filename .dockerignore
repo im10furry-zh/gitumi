@@ -16,6 +16,8 @@ internal/server/*_test.go
 !config/gitlab.com.yaml
 !shared/
 !shared/*.ts
+!shared/data/
+!shared/data/*.ts
 !tools/
 !tools/assets.mjs
 !LICENSE

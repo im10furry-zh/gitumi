@@ -5,10 +5,12 @@
  *   See the LICENSE file in the project root for details.
  */
 
+import { issues } from "../../shared/data/issues.ts"
 import type { Catalog, Feed, PR } from "../../shared/api.ts"
 import { targetPath, validProject } from "../../shared/source.ts"
 import { ApiError, instances, type Platform } from "./platform.ts"
-import { feed } from "./providers.ts"
+import type { Edge } from "./cache.ts"
+import { oauthClient } from "./oauth.ts"
 
 const esc = (v: string) =>
     v.replace(
@@ -30,19 +32,41 @@ function local(api: Platform, name: string, p: PR) {
 }
 const label = (api: Platform, p: PR) => p.repo + " " + (api.lab ? "!" : "#") + p.number
 
-export async function rss(api: Platform, name: string, repo: string | null) {
+export async function rss(api: Platform, name: string, repo: string | null, edge: Edge, issueFeed = false) {
     if (repo && !validProject(repo, api.lab)) throw new ApiError("仓库名称无效", 400)
-    const snapshot = await api.store.snapshot(name)
-    const data =
-        !snapshot || Date.now() - Date.parse(snapshot.at) > 900000 ? await feed(api, name, true) : snapshot
-    const title = name + " · " + (api.lab ? "Merge Requests" : "Pull Requests") + (repo ? " · " + repo : "")
-    const entries = data.items
+    const read = async () => {
+        if (issueFeed) {
+            await api.store.initialize()
+            const page = await issues(api, name, new URLSearchParams())
+            return [...page.items].sort((a, b) => b.updated.localeCompare(a.updated))
+        }
+        const snapshot = await edge.load(name)
+        const data = Date.now() - Date.parse(snapshot.at) > 900000 ? await edge.load(name, true) : snapshot
+        return data.items
+    }
+    const items = await read()
+    const title =
+        name +
+        " · " +
+        (issueFeed ? "Issues" : api.lab ? "Merge Requests" : "Pull Requests") +
+        (repo ? " · " + repo : "")
+    const entries = items
         .filter((p) => !repo || p.repo.toLowerCase() === repo.toLowerCase())
         .slice(0, 50)
         .map((p) => {
-            const url = esc(link(api, p))
+            const url = esc(
+                "merged" in p
+                    ? link(api, p)
+                    : api.source.url + "/" + p.repo + (api.lab ? "/-/issues/" : "/issues/") + p.number,
+            )
             const subject =
-                "[" + p.state + "] " + label(api, p) + " · " + p.title + (p.author ? " · @" + p.author : "")
+                "[" +
+                p.state +
+                "] " +
+                ("merged" in p ? label(api, p) : p.repo + " #" + p.number) +
+                " · " +
+                p.title +
+                (p.author ? " · @" + p.author : "")
             return `<item><title>${esc(subject)}</title><link>${url}</link><guid>${url}</guid><pubDate>${new Date(p.updated).toUTCString()}</pubDate><description>${esc(esc(p.body))}</description></item>`
         })
     const xml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${esc(title)}</title><link>${esc(api.source.url + "/" + name)}</link><description>${esc(title)}</description>${entries.join("")}</channel></rss>`
@@ -60,7 +84,7 @@ export async function sitemap(api: Platform, url: URL) {
     const name = api.fallback(),
         base = targetPath(name, api.source)
     const data = await api.store.snapshot(name)
-    const pages = ["", "/stats", "/timeline", "/stars"].map((path) => base + path)
+    const pages = ["", "/stats", "/timeline", "/stars", "/issues"].map((path) => base + path)
     if (data) pages.push(...data.items.map((p) => local(api, name, p)))
     return new Response(
         `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map((path) => "<url><loc>" + esc(url.origin + path) + "</loc></url>").join("")}</urlset>`,
@@ -74,8 +98,8 @@ const titles = {
     "zh-TW": ["公開 PR", "統計分析", "Star 圖", "時間軸"],
     ja: ["公開 PR", "統計", "スターグラフ", "タイムライン"],
 }
-const tabs = ["", "stats", "stars", "timeline"]
-export async function page(api: Platform, req: Request, url: URL, parts: string[]) {
+const tabs = ["", "stats", "stars", "timeline", "issues"]
+export async function page(api: Platform, req: Request, url: URL, parts: string[], edge: Edge) {
     const root = parts.length === 0
     const project = parts[0] === "r"
     if (!root && !project && parts[0] !== "u") return new Response("Not Found", { status: 404 })
@@ -97,17 +121,22 @@ export async function page(api: Platform, req: Request, url: URL, parts: string[
             ? "ja"
             : "en"
     const labels = titles[locale].map((t) => (api.lab ? t.replace("PR", "MR") : t))
+    labels.push("Issues")
     const home = targetPath(name, api.source)
     const platform = api.lab ? "GitLab" : "GitHub"
-    const html = await api.env.ASSETS.fetch(new URL("/index.html", url))
-    if (!html.ok) throw new ApiError("Missing web assets", 503)
+    const shell = api.env.ASSETS.fetch(new URL("/index.html", url))
     let data: Feed | undefined,
         status = 200
     try {
-        data = await feed(api, name)
+        if (tab === "issues") {
+            await api.store.initialize()
+            data = (await api.store.snapshot(name)) ?? undefined
+        } else data = await edge.load(name)
     } catch (e) {
         status = e instanceof ApiError ? e.status : 503
     }
+    const html = await shell
+    if (!html.ok) throw new ApiError("Missing web assets", 503)
     const items = data?.items ?? []
     const selected =
         tab === "pr"
@@ -121,11 +150,19 @@ export async function page(api: Platform, req: Request, url: URL, parts: string[
     const title = selected
         ? selected.title + " · " + label(api, selected)
         : name + " · " + platform + " " + (labels[tabs.indexOf(tab)] ?? "404")
-    const desc = (selected?.body || data?.user.bio || title).replace(/\s+/g, " ").slice(0, 175)
+    const desc =
+        tab === "issues"
+            ? title
+            : (selected?.body || data?.user.bio || title).replace(/\s+/g, " ").slice(0, 175)
     const canonical = url.origin + (selected ? local(api, name, selected) : home + (tab ? "/" + tab : ""))
     const image =
         url.origin + api.prefix + "/api/avatar/" + encodeURIComponent(api.lab ? name : name.split("/")[0])
-    const alternate = url.origin + api.prefix + "/api/rss/" + encodeURIComponent(name)
+    const alternate =
+        url.origin +
+        api.prefix +
+        "/api/rss/" +
+        encodeURIComponent(name) +
+        (tab === "issues" ? "?type=issues" : "")
     const schema = {
         "@context": "https://schema.org",
         "@type": selected ? "WebPage" : tab || data?.project ? "CollectionPage" : "ProfilePage",
@@ -140,7 +177,10 @@ export async function page(api: Platform, req: Request, url: URL, parts: string[
                   url: api.source.url + "/" + name,
               },
     }
+    const clientId = api.lab ? "" : oauthClient(api.env, url)
     const head = [
+        !api.env.GITUMI_THEME ? '<meta name="gitumi-theme" content="none">' : "",
+        clientId ? `<meta name="gitumi-oauth" content="${esc(clientId)}">` : "",
         "<title>" + esc(title) + "</title>",
         status === 200
             ? `<link rel="canonical" href="${esc(canonical)}">`
@@ -161,6 +201,7 @@ export async function page(api: Platform, req: Request, url: URL, parts: string[
                 `<li><a href="${esc(selected ? link(api, p) : local(api, name, p))}">${esc(label(api, p) + " · " + p.title)}</a></li>`,
         )
         .join("")
+    if (tab === "issues") links = ""
     if (tab === "stats") {
         const counts = new Map<string, number>()
         for (const p of items) {
@@ -205,6 +246,7 @@ export async function page(api: Platform, req: Request, url: URL, parts: string[
         headers: {
             "Content-Type": "text/html; charset=utf-8",
             Vary: "Accept-Language",
+            "X-Gitumi-Cache": edge.status,
             "Cache-Control": "no-cache",
         },
     })

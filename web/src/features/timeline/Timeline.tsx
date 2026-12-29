@@ -24,7 +24,7 @@ import { switchView } from "../../lib/motion"
 import { useDiff, useUI } from "../../app/store"
 import { MonthRail } from "./MonthRail"
 import { SyncTimeline } from "./SyncTimeline"
-import { inPeriod, type Period } from "./calendar"
+import { inPeriod, periodKey, type Period, visibleStops } from "./calendar"
 import { sign } from "../../lib/source"
 import { Avatar } from "../../components/Shell"
 import { Empty } from "../feed/Flow"
@@ -38,11 +38,13 @@ const Event = memo(function Event({
     row,
     date,
     first,
+    last,
     time,
 }: {
     row: Activity
     date: string
     first: boolean
+    last: boolean
     time: string
 }) {
     const { p, at, kind } = row
@@ -58,7 +60,7 @@ const Event = memo(function Event({
                     {date}
                 </div>
             )}
-            <div className="event-line">
+            <div className="event-line" data-last={last || undefined}>
                 <time dateTime={at}>{time}</time>
                 <div className={"event-dot " + style}>
                     <Icon size={16} />
@@ -106,13 +108,19 @@ function Activities({ items }: { items: PR[] }) {
     const [kind, pick] = useState<EventKind | "all">("all")
     const [ascending, sort] = useState(false)
     const all = useMemo(() => activities(items), [items])
-    const stamps = useMemo(() => all.map((ev) => ev.stamp), [all])
-    const [period, choose] = useState<Period | null>(null)
-    const available = useMemo(() => all.filter((ev) => inPeriod(ev.stamp, period)), [all, period])
-    const visible = available.length ? available : all
-    const rows = useMemo(() => {
-        const data = visible.filter((row) => kind === "all" || row.kind === kind)
+    const ordered = useMemo(() => {
+        const data = all.filter((row) => kind === "all" || row.kind === kind)
         if (ascending) data.reverse()
+        return data
+    }, [all, ascending, kind])
+    const stamps = useMemo(() => ordered.map((ev) => ev.stamp), [ordered])
+    const [period, choose] = useState<Period | null>(null)
+    const current = period && stamps.some((stamp) => inPeriod(stamp, period)) ? period : null
+    const visible = useMemo(
+        () => (current ? all.filter((row) => inPeriod(row.stamp, current)) : all),
+        [current, all],
+    )
+    const rows = useMemo(() => {
         const day = new Intl.DateTimeFormat(locale, {
             year: "numeric",
             month: "long",
@@ -121,22 +129,28 @@ function Activities({ items }: { items: PR[] }) {
         })
         const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hour12: false })
         let prev = ""
-        return data.map((row) => {
+        return visibleStops(stamps, current).map(({ index, last }) => {
+            const row = ordered[index]
             const date = day.format(row.stamp)
-            const item = { date, row, first: date !== prev, time: time.format(row.stamp) }
+            const item = { date, row, first: date !== prev, last, time: time.format(row.stamp) }
             prev = date
             return item
         })
-    }, [visible, ascending, kind, locale])
+    }, [ordered, stamps, current, locale])
     return (
-        <MonthRail stamps={stamps} filter={available.length ? period : null} onFilter={choose}>
+        <MonthRail stamps={stamps} filter={current} onFilter={choose} ascending={ascending}>
             <div className="event-controls">
                 <div className="tabs">
                     {filters.map((k) => (
                         <button
                             key={k}
                             aria-pressed={kind === k}
-                            onClick={() => switchView(() => pick(k), "dashboard")}
+                            onClick={() =>
+                                switchView(() => {
+                                    if (!visible.some((row) => k === "all" || k === row.kind)) choose(null)
+                                    pick(k)
+                                }, "dashboard")
+                            }
                         >
                             {t(k === "all" ? "全部" : labels[k])}
                             <span>
@@ -159,7 +173,7 @@ function Activities({ items }: { items: PR[] }) {
             ) : rows.length ? (
                 <div className="timeline">
                     <Virtuoso
-                        key={kind + String(ascending) + String(period?.year) + String(period?.month)}
+                        key={kind + String(ascending) + periodKey(current)}
                         useWindowScroll
                         defaultItemHeight={125}
                         increaseViewportBy={260}

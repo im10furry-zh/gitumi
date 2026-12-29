@@ -76,8 +76,11 @@ func (g github) owned(ctx context.Context, login string) (catalog, error) {
 		}
 		for _, r := range rows {
 			key := strings.ToLower(r.FullName)
-			if r.Private || !validPublicRepo(r.FullName) || known[key] || repositoryKind(login, r.FullName, &r) == "external" {
+			if !r.public() || !validPublicRepo(r.FullName) || known[key] || repositoryKind(login, r.FullName, &r) == "external" {
 				continue
+			}
+			if r.Parent != nil && (!r.Parent.public() || !validPublicRepo(r.Parent.FullName)) {
+				r.Parent = nil
 			}
 			known[key] = true
 			result.Repos = append(result.Repos, r)
@@ -117,22 +120,42 @@ func (s *store) saveCatalog(login string, c catalog) error {
 }
 
 func (a *app) repositories(w http.ResponseWriter, r *http.Request) {
-	if a.lab != nil {
-		a.labRepositories(w, r)
+	login := r.PathValue("login")
+	if strings.Contains(login, "/") {
+		fail(w, 400, "请输入用户名或 owner/repo")
 		return
 	}
-	login := r.PathValue("login")
+	release, err := a.requests.acquire(r.Context(), "catalog:"+login)
+	if err != nil {
+		return
+	}
+	defer release()
+
 	var old catalog
 	var raw []byte
 	cached := a.db.QueryRow("SELECT body FROM catalogs WHERE login=?", login).Scan(&raw) == nil && json.Unmarshal(raw, &old) == nil
 	if cached && time.Now().Unix()-old.Checked < 3600 {
+		w.Header().Set("Cache-Control", "private, max-age=300")
 		reply(w, 200, old)
 		return
 	}
-	current, err := a.gh.owned(r.Context(), login)
-	if cached && (err != nil || (current.Partial && len(current.Repos) < len(old.Repos))) {
+	var current catalog
+	if a.lab != nil {
+		current, err = a.labOwned(r.Context(), login)
+	} else {
+		current, err = a.gh.owned(r.Context(), login)
+	}
+	if cached && (err == errQuota || err == errNetwork || (current.Partial && len(current.Repos) < len(old.Repos))) {
 		old.Warning = "当前显示缓存数据"
 		reply(w, 200, old)
+		return
+	}
+	if err == errQuota {
+		until := a.gh.pause("/users/")
+		if a.lab != nil {
+			until = a.retryTime()
+		}
+		limited(w, until)
 		return
 	}
 	if err != nil {
@@ -143,5 +166,6 @@ func (a *app) repositories(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "写入本地数据库失败")
 		return
 	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	reply(w, 200, current)
 }

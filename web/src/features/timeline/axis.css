@@ -66,7 +66,7 @@
     max-width: none;
 }
 .month-rail {
-    --rail-height: clamp(300px, 38vh, 450px);
+    --rail-height: min(60dvh, 500px);
     min-width: 0;
     position: sticky;
     top: 24px;
@@ -82,7 +82,7 @@
 .month-track {
     position: relative;
     display: grid;
-    grid-template-columns: 1fr 76px;
+    grid-template-columns: minmax(0, 1fr) 76px;
 }
 .rail-year {
     flex-direction: column;
@@ -95,11 +95,11 @@
     justify-content: center;
 }
 .rail-year button:hover:not(:disabled),
-.month-ticks button:hover:not(:disabled) {
+.month-ticks button:hover,
+.month-ticks button:focus-visible {
     color: var(--accent);
 }
-.rail-year button:disabled,
-.month-ticks button:disabled {
+.rail-year button:disabled {
     cursor: default;
 }
 .rail-year .rail-year-label {
@@ -108,25 +108,42 @@
     font-weight: 650;
     color: var(--txt);
     padding: 3px 6px;
+    flex-direction: column;
+    line-height: 1.2;
+    gap: 4px;
+}
+.rail-year-label small {
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--sub);
+    white-space: nowrap;
+    letter-spacing: 0;
 }
 .rail-year button[aria-pressed="true"] {
     color: var(--accent);
 }
 .month-ticks {
-    display: grid;
-    grid-template-rows: repeat(12, 1fr);
-    height: var(--rail-height);
-    position: relative;
+    max-height: var(--rail-height);
+    overflow-y: auto;
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+    padding-right: 8px;
 }
-.month-ticks::after {
+.month-ticks button::before {
     content: "";
     position: absolute;
     right: 0;
-    top: 4.16%;
-    bottom: 4.16%;
+    top: 0;
+    bottom: 0;
     width: 2px;
     background: color-mix(in srgb, var(--muted) 55%, var(--line));
-    border-radius: 2px;
+}
+.month-ticks button:first-child::before {
+    top: 50%;
+}
+.month-ticks button:last-child::before {
+    bottom: 50%;
 }
 .month-ticks button {
     white-space: nowrap;
@@ -134,27 +151,24 @@
     justify-content: flex-end;
     align-items: center;
     width: 100%;
-    gap: 10px;
+    gap: 8px;
+    height: clamp(32px, 4.7dvh, 44px);
     line-height: 1;
     font-size: 12px;
-    color: var(--muted);
-    transition: color 0.2s;
+    color: var(--sub);
+    font-weight: 520;
 }
-.month-ticks button:disabled {
-    opacity: 0.63;
+.month-ticks button:focus-visible {
+    outline-offset: -2px;
+    border-radius: 6px;
 }
 .month-ticks button i {
     height: 2px;
-    width: 20%;
     border-radius: 2px;
     background: currentColor;
     opacity: 0.65;
-    transition: width 0.18s ease;
 }
-.month-ticks button.major i {
-    width: 37%;
-}
-.month-ticks button.occupied {
+.month-ticks button[aria-pressed="true"] {
     color: var(--accent);
     font-weight: 620;
 }
@@ -165,25 +179,30 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--accent);
+    background: currentColor;
     box-shadow: 0 0 0 4px var(--bg);
     z-index: 1;
 }
-.month-ticks button.occupied i {
-    width: 43%;
+.month-ticks button:is(:hover, :focus-visible, [aria-pressed="true"]) i {
     opacity: 1;
 }
-.month-ticks button.occupied:is(:hover, [aria-pressed="true"]) i {
-    width: 55%;
+@media (prefers-reduced-motion: no-preference) {
+    .month-ticks button i {
+        transition:
+            width 0.18s ease,
+            opacity 0.18s ease;
+    }
 }
 .month-ticks button[aria-pressed="true"]::after {
     box-shadow:
         0 0 0 5px var(--tint),
         0 0 0 3px var(--bg);
 }
+.sync-axis .event-line {
+    --dot-offset: 24px;
+}
 .sync-axis .event-dot {
     color: var(--muted);
-    margin-top: 24px;
     border-color: var(--line);
 }
 .sync-axis .current .event-dot {
@@ -370,10 +389,10 @@
 }
 @media (max-width: 870px) {
     .calendar-view {
-        grid-template-columns: minmax(0, 1fr) 116px;
+        grid-template-columns: minmax(0, 1fr) 136px;
     }
     .month-track {
-        grid-template-columns: 1fr 54px;
+        grid-template-columns: minmax(0, 1fr) 54px;
     }
     .rail-year .rail-year-label {
         font-size: 15px;
@@ -400,19 +419,19 @@
         gap: 12px;
     }
     .month-rail {
-        --rail-height: clamp(290px, 49vh, 438px);
+        --rail-height: min(56dvh, 430px);
         top: 9px;
         padding-top: 5px;
     }
     .month-ticks {
-        width: calc(100% - 8px);
+        width: 100%;
+        padding-right: 6px;
+        scrollbar-width: none;
     }
     .month-ticks button {
         font-size: 11px;
-        gap: 5px;
-    }
-    .month-ticks button.occupied:is(:hover, [aria-pressed="true"]) i {
-        width: 44%;
+        gap: 4px;
+        height: 36px;
     }
     .rail-year {
         flex-direction: row;
@@ -422,8 +441,11 @@
         width: 12px;
     }
     .rail-year .rail-year-label {
-        font-size: 14px;
-        padding: 0 4px;
+        font-size: 13px;
+        padding: 0 2px;
+    }
+    .rail-year-label small {
+        font-size: 10px;
     }
     .axis-reset {
         margin: 0 auto 13px;
@@ -458,8 +480,8 @@
         top: 55px;
         left: -1px;
     }
-    .sync-axis .event-dot {
-        margin-top: 16px;
+    .sync-axis .event-line {
+        --dot-offset: 16px;
     }
     .sync-toggle {
         gap: 6px;

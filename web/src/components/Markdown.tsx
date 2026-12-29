@@ -15,6 +15,7 @@ import { useLocale } from "../app/preferences"
 import { remote, gitlab, source as instance } from "../lib/source"
 import "../styles/markdown.css"
 import { Fade } from "./Fade"
+import { useFeedback } from "../lib/clipboard"
 
 const HtmlMarkdown = lazy(() => import("./HtmlMarkdown"))
 const withinLink = createContext(false)
@@ -72,13 +73,13 @@ const trustedImages = new Set([
     "avatars.githubusercontent.com",
 ])
 
-function resolveUrl(src: string, p: PR) {
+function resolveUrl(src: string, p: PR, anchor?: string) {
     const value = defaultUrlTransform(src)
     if (!value) return ""
     try {
         const base = value.startsWith("#")
             ? p.number
-                ? urlFor(p)
+                ? (anchor ?? urlFor(p))
                 : remote(p.repo)
             : remote(p.repo) + (gitlab ? "/-/blob/HEAD/" : "/blob/HEAD/")
         const url = new URL(value, base)
@@ -93,30 +94,25 @@ function resolveUrl(src: string, p: PR) {
 function Code({ children }: { children: ReactNode }) {
     const { t } = useLocale()
     const block = useRef<HTMLPreElement>(null)
-    const [done, update] = useState(false)
+    const { message, copy } = useFeedback()
     return (
         <div className="code-block">
             <pre ref={block}>{children}</pre>
             <button
-                title={t("复制代码")}
-                onClick={async () => {
-                    if (!block.current) return
-                    try {
-                        await navigator.clipboard.writeText(block.current.textContent || "")
-                        update(true)
-                        window.setTimeout(() => update(false), 1700)
-                    } catch {
-                        window.getSelection()?.selectAllChildren(block.current)
-                    }
-                }}
+                title={t(message || "复制代码")}
+                onClick={() =>
+                    void copy(block.current?.textContent || "", () => {
+                        if (block.current) window.getSelection()?.selectAllChildren(block.current)
+                    })
+                }
             >
-                {done ? <Check size={14} /> : <Copy size={14} />}
+                {message === "已复制" ? <Check size={14} /> : <Copy size={14} />}
             </button>
         </div>
     )
 }
 
-export default function Description({ p }: { p: PR }) {
+export default function Description({ p, anchor }: { p: PR; anchor?: string }) {
     const { t } = useLocale()
     const feed = useUI((s) => s.feed)!
     const [full, save] = useState<string | null>()
@@ -141,7 +137,7 @@ export default function Description({ p }: { p: PR }) {
     const text = full ?? p.body
     const [source, show] = useState(false)
     const [external, allow] = useState(false)
-    const [copied, mark] = useState(false)
+    const { message, copy } = useFeedback()
     const raw = useRef<HTMLPreElement>(null)
     if (!p.body) return <div className="body">{t("未填写描述")}</div>
     const showImages = /(?:<img\b[^>]*?\bsrc=["']|!\[[^\]]*\]\()https:\/\//i.test(text)
@@ -170,21 +166,18 @@ export default function Description({ p }: { p: PR }) {
                     </button>
                 )}
                 <button
-                    onClick={async () => {
-                        try {
-                            await navigator.clipboard.writeText(text)
-                            mark(true)
-                            window.setTimeout(() => mark(false), 1800)
-                        } catch {
+                    aria-live="polite"
+                    onClick={() =>
+                        void copy(text, () => {
                             show(true)
                             window.requestAnimationFrame(() => {
                                 if (raw.current) window.getSelection()?.selectAllChildren(raw.current)
                             })
-                        }
-                    }}
+                        })
+                    }
                 >
-                    {copied ? <Check size={14} /> : <Copy size={14} />}
-                    {t(copied ? "已复制" : "复制原文")}
+                    {message === "已复制" ? <Check size={14} /> : <Copy size={14} />}
+                    {t(message || "复制原文")}
                 </button>
             </div>
             <Fade value={source ? "source" : "preview"}>
@@ -197,7 +190,7 @@ export default function Description({ p }: { p: PR }) {
                         <remoteImages.Provider value={external}>
                             <Renderer
                                 remarkPlugins={plugins}
-                                urlTransform={(src) => resolveUrl(src, p)}
+                                urlTransform={(src) => resolveUrl(src, p, anchor)}
                                 components={{
                                     a: ({ href, children }) =>
                                         href ? (

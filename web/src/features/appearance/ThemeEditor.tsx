@@ -509,12 +509,12 @@ export default function ThemeEditor({ initialTab }: { initialTab: DesignTab }) {
                                             set={(fontSize) => change({ fontSize })}
                                         />
                                         <Toggle
-                                            label={t("显示摘要")}
+                                            label={t("摘要")}
                                             checked={draft.descriptions}
                                             set={(descriptions) => change({ descriptions })}
                                         />
                                         <Toggle
-                                            label={t("显示标签")}
+                                            label={t("标签")}
                                             checked={draft.labels}
                                             set={(labels) => change({ labels })}
                                         />

@@ -77,7 +77,7 @@ func TestSearchPages(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	for _, path := range []string{"/u/alice", "/u/alice/stats", "/u/alice/stars", "/u/alice/timeline", "/u/alice/pr/org/demo/17"} {
+	for _, path := range []string{"/u/alice", "/u/alice/stats", "/u/alice/stars", "/u/alice/issues", "/u/alice/timeline", "/u/alice/pr/org/demo/17"} {
 		body := request(path, 200)
 		for _, value := range []string{`lang="en"`, `rel="canonical" href="https://public.example` + path + `"`, `property="og:title"`, `href="/u/alice/timeline"`, `name="description"`, `name="twitter:card"`} {
 			if !strings.Contains(body, value) {

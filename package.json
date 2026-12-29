@@ -2,7 +2,7 @@
     "name": "gitumi",
     "version": "1.0.0",
     "private": true,
-    "description": "A self-hosted web feed for GitHub pull requests and GitLab merge requests.",
+    "description": "A self-hosted web feed for public issues, pull requests and merge requests on GitHub and GitLab.",
     "license": "MIT",
     "type": "module",
     "scripts": {

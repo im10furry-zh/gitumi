@@ -10,6 +10,7 @@ import { useEffect } from "react"
 import { pagePath, prPath, routeFor, routeLogin, shareUrl, starHash, type StarChart } from "../lib/links"
 import { excludeBots, type PR, type Tab } from "../lib/model"
 import { useUI } from "./store"
+import { prepareIssuePage } from "./seo"
 
 function applyHash() {
     const ui = useUI.getState()
@@ -17,6 +18,7 @@ function applyHash() {
     if (location.hash === "#history")
         history.replaceState(null, "", pagePath(ui.login, "timeline") + "?view=sync")
     const route = routeFor(new URL(location.href))
+    if (route.tab === "issues" && ui.tab === "issues" && !ui.selected) return
     const update = {
         tab: route.tab,
         selected: null,
@@ -83,7 +85,8 @@ export function useRoutes() {
                 const user = routeLogin(url)
                 const ui = useUI.getState()
                 if (user && user.toLowerCase() !== ui.login.toLowerCase()) {
-                    void ui.load(user)
+                    if (routeFor(url).tab === "issues") prepareIssuePage()
+                    else void ui.load(user)
                     return
                 }
                 const before = ui.tab,
@@ -103,7 +106,20 @@ export function useRoutes() {
 }
 
 function transitionFor(a: Tab, b: Tab) {
-    return a === "stars" || b === "stars" ? "page" : "dashboard"
+    return a === "issues" || b === "issues" || a === "stars" || b === "stars" ? "page" : "dashboard"
+}
+
+export function openIssues(path: string) {
+    const url = new URL(path, location.origin)
+    if (location.pathname === url.pathname && useUI.getState().tab === "issues") {
+        location.hash = url.hash
+        return
+    }
+    history.pushState(null, "", path)
+    switchView(() => {
+        prepareIssuePage()
+        window.scrollTo(0, 0)
+    }, "page")
 }
 
 export function navigate(tab: Tab) {

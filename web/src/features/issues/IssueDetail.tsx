@@ -16,7 +16,7 @@ import { useFeedback } from "../../lib/clipboard"
 import { dismissDialog } from "../../lib/motion"
 import { remote } from "../../lib/source"
 import { statuses } from "../../lib/model"
-import { belongsTo, issueApi, issueKey, issuePath, issueURL, type Reference } from "./model"
+import { belongsTo, issueApi, issueKey, issuePath, issueURL, type ListedIssue, type Reference } from "./model"
 
 const cache = new MemoryCache<Issue>(6, 60000)
 onRequestReset(() => cache.clear())
@@ -27,26 +27,27 @@ export function IssueDetail({
     login,
     target,
     summary,
+    waitingForPage,
     close,
 }: {
     login: string
     target: Reference
-    summary?: Issue
+    summary?: ListedIssue
+    waitingForPage: boolean
     close: () => void
 }) {
     const ref = useRef<HTMLDialogElement>(null)
     const copyButton = useRef<HTMLButtonElement>(null)
     const [manual, showManual] = useState(false)
     const { copy, message } = useFeedback()
-    const { t, date, unit, issue: translate } = useLocale()
-    const path = issueApi(login, target)
-    const [details, set] = useState<Issue | undefined>(() => {
-        const cached = cache.get(path)
-        return !summary || (cached && Date.parse(cached.updated) >= Date.parse(summary.updated))
-            ? cached
-            : undefined
-    })
-    const [error, fail] = useState("")
+    const { t, date, unit, locale, issue: translate } = useLocale()
+    const path = issueApi(login, target, summary)
+    const [saved, set] = useState<Issue | undefined>(() => cache.get(path))
+    const details =
+        saved && summary && Date.parse(saved.updated) < Date.parse(summary.updated) ? undefined : saved
+    const [failure, fail] = useState<{ path: string; message: string; retryAt?: number }>()
+    const error = failure?.path === path ? failure.message : ""
+    const retryAt = error ? failure?.retryAt : undefined
     const [attempt, retry] = useState(0)
     const selected = details ?? summary
     const dismiss = () => dismissDialog(ref.current, close)
@@ -59,22 +60,39 @@ export function IssueDetail({
         return () => el.close()
     }, [])
     useEffect(() => {
-        if (!needs) return
+        if (!needs || waitingForPage) return
         const controller = new AbortController()
         void api<IssuePage>(path, controller.signal)
             .then((data) => {
                 if (controller.signal.aborted) return
                 const row = data.items.find((p) => issueKey(p) === key && belongsTo(login, p))
-                if (row) {
+                if (row && summary && Date.parse(row.updated) < Date.parse(summary.updated)) {
+                    fail({ path, message: "未能加载 Issue" })
+                } else if (row) {
                     if (!row.long && !data.warning) cache.set(path, row)
                     set(row)
-                } else fail(data.warning || "未找到此 Issue")
+                } else fail({ path, message: data.warning || "未找到此 Issue", retryAt: data.retryAt })
             })
             .catch((e) => {
-                if (!controller.signal.aborted) fail(e instanceof RequestError ? e.message : "未能加载 Issue")
+                if (controller.signal.aborted) return
+                fail(
+                    e instanceof RequestError
+                        ? { path, message: e.message, retryAt: e.retryAt }
+                        : { path, message: "未能加载 Issue" },
+                )
             })
         return () => controller.abort()
-    }, [needs, path, key, login, attempt])
+    }, [needs, path, key, login, attempt, waitingForPage, summary])
+    useEffect(() => {
+        if (!retryAt) return
+        const timer = window.setTimeout(
+            () => {
+                fail((old) => (old && old.retryAt === retryAt ? { ...old, retryAt: undefined } : old))
+            },
+            Math.max(0, retryAt * 1000 - Date.now() + 500),
+        )
+        return () => window.clearTimeout(timer)
+    }, [retryAt])
     const Icon = selected?.state === "closed" ? CircleCheck : CircleDot
     return (
         <dialog
@@ -124,12 +142,19 @@ export function IssueDetail({
                         )}
                     </>
                 )}
-                {error && (
+                {needs && error && (
                     <aside>
-                        {translate(error)}
+                        {retryAt
+                            ? t("本次请求受限，可在 {time} 后重试", {
+                                  time: new Date(retryAt * 1000).toLocaleTimeString(locale, {
+                                      hour12: false,
+                                  }),
+                              })
+                            : translate(error)}
                         <button
+                            disabled={!!retryAt}
                             onClick={() => {
-                                fail("")
+                                fail(undefined)
                                 retry((n) => n + 1)
                             }}
                         >
@@ -137,20 +162,22 @@ export function IssueDetail({
                         </button>
                     </aside>
                 )}
-                {needs && !error ? (
+                {!selected && needs && !error && (
                     <div className="issue-loading" role="status">
                         <LoaderCircle className="spin" size={17} />
                         {t("正在加载…")}
                     </div>
-                ) : (
-                    selected && (
+                )}
+                {selected && (
+                    <div aria-busy={needs && !error}>
                         <Suspense fallback={<div className="body">{selected.body}</div>}>
                             <Markdown
                                 anchor={issueURL(target.repo, target.number)}
                                 p={{ ...selected, merged: "", draft: false, long: false }}
+                                pending={needs && !error}
                             />
                         </Suspense>
-                    )
+                    </div>
                 )}
                 <div className="dialog-actions">
                     <button

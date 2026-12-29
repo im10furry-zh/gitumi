@@ -112,7 +112,15 @@ function Code({ children }: { children: ReactNode }) {
     )
 }
 
-export default function Description({ p, anchor }: { p: PR; anchor?: string }) {
+export default function Description({
+    p,
+    anchor,
+    pending = false,
+}: {
+    p: PR
+    anchor?: string
+    pending?: boolean
+}) {
     const { t } = useLocale()
     const feed = useUI((s) => s.feed)!
     const [full, save] = useState<string | null>()
@@ -143,7 +151,7 @@ export default function Description({ p, anchor }: { p: PR; anchor?: string }) {
     const showImages = /(?:<img\b[^>]*?\bsrc=["']|!\[[^\]]*\]\()https:\/\//i.test(text)
     const Renderer = /<\/?[a-z][^>]*>/i.test(text) ? HtmlMarkdown : Markdown
     const cut = !full && (p.long || Array.from(p.body).length === 4097) && p.body.endsWith("…")
-    if (p.long && full === undefined) return <div className="body">{t("正在加载…")}</div>
+    const loading = pending || (p.long && full === undefined)
     return (
         <div className="readme">
             <div className="md-head">
@@ -167,6 +175,7 @@ export default function Description({ p, anchor }: { p: PR; anchor?: string }) {
                 )}
                 <button
                     aria-live="polite"
+                    disabled={loading}
                     onClick={() =>
                         void copy(text, () => {
                             show(true)
@@ -177,7 +186,7 @@ export default function Description({ p, anchor }: { p: PR; anchor?: string }) {
                     }
                 >
                     {message === "已复制" ? <Check size={14} /> : <Copy size={14} />}
-                    {t(message || "复制原文")}
+                    {t(loading ? "正在加载…" : message || "复制原文")}
                 </button>
             </div>
             <Fade value={source ? "source" : "preview"}>
@@ -217,7 +226,7 @@ export default function Description({ p, anchor }: { p: PR; anchor?: string }) {
                     </div>
                 )}
             </Fade>
-            {cut && <small>{t("此快照仅有正文节选，请在 GitHub 上查看全文。")}</small>}
+            {!loading && cut && <small>{t("此快照仅有正文节选，请在 GitHub 上查看全文。")}</small>}
         </div>
     )
 }

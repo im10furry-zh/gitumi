@@ -436,6 +436,7 @@ export function Issues({ feed, onRows }: { feed: Feed; onRows: (rows: Issue[]) =
                     login={login}
                     target={target}
                     summary={visible}
+                    waitingForPage={loading && !page}
                     close={close}
                 />
             )}

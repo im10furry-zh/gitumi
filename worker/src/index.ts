@@ -89,13 +89,16 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
     }
     if (
         parts.length === 3 &&
-        (method === "repos" || method === "readme" || method === "stars" || method === "issues")
+        (method === "repos" ||
+            method === "readme" ||
+            method === "stars" ||
+            (method === "issues" && !params.has("fromPage") && !params.has("updated")))
     ) {
         const args =
             method === "stars"
                 ? [params.get("repo"), params.get("days"), params.get("history")]
                 : method === "issues"
-                  ? [params.get("page"), params.get("repo"), params.get("number")]
+                  ? ["v2", params.get("page"), params.get("repo"), params.get("number")]
                   : []
         const key = encodeURIComponent(JSON.stringify([method, name, ...args]))
         return edge.json(key, method === "stars" ? 120 : 300, resolve)

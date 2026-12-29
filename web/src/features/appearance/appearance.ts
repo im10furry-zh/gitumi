@@ -54,7 +54,8 @@ async function record(id: string) {
 
 export async function restoreDesigns() {
     const id = useUI.getState().designID
-    if (!id || id === "site") void siteDesign()
+    if ((!id || id === "site") && !document.querySelector('meta[name="gitumi-theme"][content="none"]'))
+        void siteDesign()
     try {
         const list = await transaction<Entry[]>("readonly", (tx) => tx.objectStore("gallery").getAll())
         useDesign.setState({ list: list.sort((a, b) => b.updated - a.updated) })
@@ -68,7 +69,7 @@ export async function restoreDesigns() {
 }
 async function siteDesign() {
     try {
-        const res = await fetch("/api/site-theme", { cache: "no-store" })
+        const res = await fetch("/api/site-theme")
         if (!res.ok || res.status === 204) return
         const ext = res.headers.get("content-disposition")?.includes(".zip") ? "zip" : "yaml"
         const { importDesign } = await import("./themeIO")

@@ -7,6 +7,24 @@
 
 export type State = "open" | "merged" | "closed"
 
+export type Issue = Pick<
+    PR,
+    "repo" | "number" | "title" | "body" | "comments" | "labels" | "created" | "updated" | "closed" | "long"
+> & {
+    author: string
+    state: "open" | "closed"
+}
+export type IssuePage = {
+    items: Issue[]
+    page: number
+    total?: number
+    hasMore: boolean
+    at: string
+    partial?: boolean
+    warning?: string
+    retryAt?: number
+}
+
 export interface PR {
     bot?: boolean
     author?: string
@@ -38,6 +56,7 @@ export interface Diff {
 export interface Feed {
     pages?: number
     limit?: number
+    hasMore?: boolean
     project?: RepoInfo
     user: { login: string; name: string; bio: string }
     total: number

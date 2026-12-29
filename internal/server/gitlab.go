@@ -37,6 +37,8 @@ type labActor struct {
 	Avatar              string `json:"avatar_url"`
 }
 type labProject struct {
+	IssueAccess                   string `json:"issues_access_level"`
+	IssuesEnabled                 *bool  `json:"issues_enabled"`
 	MergeAccess                   string `json:"merge_requests_access_level"`
 	RepoAccess                    string `json:"repository_access_level"`
 	ID                            int
@@ -74,6 +76,10 @@ func (l *gitLab) get(ctx context.Context, path string, out any) (http.Header, er
 	return l.request(ctx, "/api/v4"+path, nil, out)
 }
 func (l *gitLab) request(ctx context.Context, path string, query []byte, out any) (http.Header, error) {
+	return l.do(ctx, path, query, out, l.token)
+}
+
+func (l *gitLab) do(ctx context.Context, path string, query []byte, out any, token string) (http.Header, error) {
 	if l.pauseUntil.Load() > time.Now().Unix() {
 		return nil, errQuota
 	}
@@ -90,11 +96,11 @@ func (l *gitLab) request(ctx context.Context, path string, query []byte, out any
 	r.Header.Set("Accept", "application/json")
 	if len(query) > 0 {
 		r.Header.Set("Content-Type", "application/json")
-		if l.token != "" {
-			r.Header.Set("Authorization", "Bearer "+l.token)
+		if token != "" {
+			r.Header.Set("Authorization", "Bearer "+token)
 		}
-	} else if l.token != "" {
-		r.Header.Set("PRIVATE-TOKEN", l.token)
+	} else if token != "" {
+		r.Header.Set("PRIVATE-TOKEN", token)
 	}
 	res, err := l.client.Do(r)
 	if err != nil {
@@ -102,11 +108,12 @@ func (l *gitLab) request(ctx context.Context, path string, query []byte, out any
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 429 {
-		seconds, _ := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 64)
-		if seconds <= 0 {
-			seconds = 60
+		now := time.Now().Unix()
+		until := retryAfter(res.Header, now)
+		if until <= now {
+			until = now + 60
 		}
-		l.pauseUntil.Store(time.Now().Unix() + seconds)
+		extend(&l.pauseUntil, until)
 		return nil, errQuota
 	}
 	if res.StatusCode == 401 || res.StatusCode == 403 {
@@ -135,8 +142,17 @@ func (a *app) rememberAvatar(name, src string) {
 	}
 }
 func (a *app) labUser(ctx context.Context, login string) (labActor, error) {
+	release, err := a.requests.acquire(ctx, "actor:"+login)
+	if err != nil {
+		return labActor{}, err
+	}
+	defer release()
+	var actor labActor
+	if a.labCached("user:"+login, &actor) {
+		return actor, nil
+	}
 	var users []labActor
-	_, err := a.lab.get(ctx, "/users?username="+url.QueryEscape(login), &users)
+	_, err = a.lab.get(ctx, "/users?username="+url.QueryEscape(login), &users)
 	if err != nil {
 		return labActor{}, err
 	}
@@ -147,6 +163,9 @@ func (a *app) labUser(ctx context.Context, login string) (labActor, error) {
 				u.Avatar = ""
 			}
 			a.rememberAvatar(u.Username, u.Avatar)
+			if !u.Private {
+				a.cacheLab("user:"+login, u)
+			}
 			return u, nil
 		}
 	}
@@ -155,7 +174,15 @@ func (a *app) labUser(ctx context.Context, login string) (labActor, error) {
 
 func (a *app) labInfo(ctx context.Context, project string) (labProject, error) {
 	var p labProject
-	_, err := a.lab.get(ctx, "/projects/"+url.PathEscape(project), &p)
+	release, err := a.requests.acquire(ctx, "project:"+project)
+	if err != nil {
+		return p, err
+	}
+	defer release()
+	if a.labCached("project:"+project, &p) {
+		return p, nil
+	}
+	_, err = a.lab.get(ctx, "/projects/"+url.PathEscape(project), &p)
 	if err != nil {
 		return p, err
 	}
@@ -163,15 +190,42 @@ func (a *app) labInfo(ctx context.Context, project string) (labProject, error) {
 		return labProject{}, errProject
 	}
 	a.rememberAvatar(p.Path, p.Avatar)
+	if p.Parent != nil {
+		// Record fork status even if the parent is not visible.
+		parent := &labProject{}
+		if p.Parent.Visibility == "public" && a.validProject(p.Parent.Path) {
+			parent.Path = p.Parent.Path
+			parent.Visibility = "public"
+		}
+		p.Parent = parent
+	}
+	a.cacheLab("project:"+p.Path, p)
+	a.cacheLab("project:"+strconv.Itoa(p.ID), p)
 	return p, nil
+}
+
+// A GitLab feed can reference many different project IDs. Share already
+// confirmed public metadata between pages. Authenticated installations
+// recheck project permissions on every read.
+func (a *app) labCached(key string, value any) bool {
+	if a.lab.token != "" {
+		return false
+	}
+	var body []byte
+	return a.db.QueryRow("SELECT body FROM lab_metadata WHERE name=? AND checked>?", key, time.Now().Add(-15*time.Minute).Unix()).Scan(&body) == nil && json.Unmarshal(body, value) == nil
+}
+func (a *app) cacheLab(key string, value any) {
+	if a.lab.token != "" {
+		return
+	}
+	body, _ := json.Marshal(value)
+	_, _ = a.db.Exec("INSERT OR REPLACE INTO lab_metadata VALUES(?,?,?)", key, time.Now().Unix(), body)
 }
 func (p labProject) meta() repositoryInfo {
 	fork := p.Parent != nil
 	m := repositoryInfo{FullName: p.Path, Count: p.Stars, Forks: p.Forks, Description: p.Description, Created: p.Created, Fork: &fork}
 	if p.Parent != nil && p.Parent.Visibility == "public" {
-		m.Parent = &struct {
-			FullName string `json:"full_name"`
-		}{p.Parent.Path}
+		m.Parent = &repositoryParent{FullName: p.Parent.Path}
 	}
 	return m
 }
@@ -179,7 +233,7 @@ func hasNext(h http.Header, count int) bool {
 	return h.Get("X-Next-Page") != "" || strings.Contains(h.Get("Link"), `rel="next"`) || (h.Get("X-Total-Pages") == "" && h.Get("Link") == "" && count == 100)
 }
 
-func (a *app) gitLabFeed(ctx context.Context, login string) (feed, error) {
+func (a *app) gitLabFeed(ctx context.Context, login string, old snapshot, more bool) (feed, error) {
 	f := feed{Items: []pull{}, Documents: map[string]string{}}
 	projects := map[int]labProject{}
 	var actor labActor
@@ -211,17 +265,28 @@ func (a *app) gitLabFeed(ctx context.Context, login string) (feed, error) {
 		f.User = profile{Login: u.Username, Name: u.Name, Bio: u.Bio}
 		query += "&author_id=" + strconv.Itoa(u.ID)
 	}
-	seen := map[string]bool{}
-	for n := 1; n <= 10; n++ {
+	first := 1
+	if more {
+		first = old.Pages + 1
+	}
+	total := 0
+	for n := first; n <= 10; n++ {
 		var rows []mergeRequest
 		headers, err := a.lab.get(ctx, path+query+"&page="+strconv.Itoa(n), &rows)
 		if err != nil {
-			if n == 1 {
+			if n == first {
+				return f, err
+			}
+			// Never replace a complete older page with an interrupted refresh.
+			if old.ID != 0 {
 				return f, err
 			}
 			f.Partial = true
+			f.HasMore = true
 			break
 		}
+		f.Pages = n
+		total, _ = strconv.Atoi(headers.Get("X-Total"))
 		for _, raw := range rows {
 			if raw.Confidential || raw.IID <= 0 || raw.Created == "" || raw.Updated == "" {
 				continue
@@ -264,10 +329,6 @@ func (a *app) gitLabFeed(ctx context.Context, login string) (feed, error) {
 				raw.Labels = []string{}
 			}
 			p := pull{Bot: raw.Author.Bot, Repo: project.Path, Author: raw.Author.Username, Number: raw.IID, Title: raw.Title, State: state, Draft: raw.Draft, Body: raw.Description, Comments: raw.Comments, Labels: raw.Labels, Created: raw.Created, Updated: raw.Updated, Merged: raw.Merged, Closed: raw.Closed}
-			if seen[ref(p)] {
-				continue
-			}
-			seen[ref(p)] = true
 			if body := []rune(p.Body); len(body) > 4096 {
 				f.Documents[version(p)] = p.Body
 				p.Body = string(body[:4096]) + "…"
@@ -278,9 +339,20 @@ func (a *app) gitLabFeed(ctx context.Context, login string) (feed, error) {
 		if !hasNext(headers, len(rows)) {
 			break
 		}
-		if n == 10 {
+		if n == 10 || len(rows) >= 100 || more {
 			f.Partial = true
+			f.HasMore = n < 10
+			break
 		}
+	}
+	fetched := f.Pages
+	f.mergePage(old, more, f.HasMore && (total == 0 || total >= old.Total))
+	if f.Pages > fetched {
+		f.HasMore = old.HasMore
+		if total != 0 {
+			f.HasMore = f.Pages < 10 && total > 100*f.Pages
+		}
+		f.Partial = f.HasMore || old.Partial
 	}
 	f.Total = len(f.Items)
 	sort.SliceStable(f.Items, func(i, j int) bool { return f.Items[i].Updated > f.Items[j].Updated })
@@ -309,26 +381,23 @@ func (a *app) labReadme(ctx context.Context, repo string) (string, error) {
 	_, err = a.lab.get(ctx, fmt.Sprintf("/projects/%d/repository/files/%s/raw?ref=HEAD", p.ID, url.PathEscape(path)), &text)
 	return text, err
 }
-func (a *app) labRepositories(w http.ResponseWriter, r *http.Request) {
-	login := r.PathValue("login")
-	var raw []byte
+
+func (a *app) labOwned(ctx context.Context, login string) (catalog, error) {
 	var c catalog
-	if a.db.QueryRow("SELECT body FROM catalogs WHERE login=?", login).Scan(&raw) == nil && json.Unmarshal(raw, &c) == nil && time.Now().Unix()-c.Checked < 3600 {
-		reply(w, 200, c)
-		return
-	}
-	u, e := a.labUser(r.Context(), login)
-	if e != nil {
-		fail(w, 502, e.Error())
-		return
+	u, err := a.labUser(ctx, login)
+	if err != nil {
+		return c, err
 	}
 	c = catalog{Repos: []repositoryInfo{}, Checked: time.Now().Unix()}
 	for n := 1; n <= 10; n++ {
 		var projects []labProject
-		h, err := a.lab.get(r.Context(), fmt.Sprintf("/users/%d/projects?visibility=public&per_page=100&page=%d", u.ID, n), &projects)
+		h, err := a.lab.get(ctx, fmt.Sprintf("/users/%d/projects?visibility=public&per_page=100&page=%d", u.ID, n), &projects)
 		if err != nil {
-			fail(w, 502, err.Error())
-			return
+			if n == 1 {
+				return c, err
+			}
+			c.Partial = true
+			break
 		}
 		for _, p := range projects {
 			if p.Visibility != "public" || !a.validProject(p.Path) || !strings.EqualFold(strings.Split(p.Path, "/")[0], login) {
@@ -342,11 +411,7 @@ func (a *app) labRepositories(w http.ResponseWriter, r *http.Request) {
 		c.Partial = n == 10
 	}
 	sort.SliceStable(c.Repos, func(i, j int) bool { return c.Repos[i].Count > c.Repos[j].Count })
-	if a.db.saveCatalog(login, c) != nil {
-		fail(w, 500, "写入本地数据库失败")
-		return
-	}
-	reply(w, 200, c)
+	return c, nil
 }
 
 func (a *app) labStars(w http.ResponseWriter, r *http.Request) {
@@ -363,20 +428,24 @@ func (a *app) labStars(w http.ResponseWriter, r *http.Request) {
 	}
 	if result.Info == nil || time.Now().Unix()-result.Checked > 3600 {
 		project, err := a.labInfo(r.Context(), repo)
-		if err != nil {
-			if err == errProject || err == errMissing {
-				fail(w, 404, "找不到公开仓库")
-			} else {
-				fail(w, 502, err.Error())
-			}
+		switch {
+		case err == nil:
+			now := time.Now().UTC()
+			info := project.meta()
+			result.Total, result.Info, result.Checked = info.Count, &info, now.Unix()
+			a.db.observeProject(info, now)
+		case result.Info != nil && (err == errQuota || err == errNetwork):
+			result.Warning = "当前显示缓存数据"
+		case err == errProject || err == errMissing:
+			fail(w, 404, "找不到公开仓库")
+			return
+		case err == errQuota:
+			limited(w, a.retryTime())
+			return
+		default:
+			fail(w, 502, err.Error())
 			return
 		}
-		now := time.Now().UTC()
-		info := project.meta()
-		result.Total, result.Info, result.Checked = info.Count, &info, now.Unix()
-		raw, _ = json.Marshal(info)
-		_, _ = a.db.Exec("INSERT OR REPLACE INTO repo_info VALUES(?,?)", repo, raw)
-		_, _ = a.db.Exec("INSERT OR REPLACE INTO stars VALUES(?,?,?,?)", repo, now.Format(time.DateOnly), result.Checked, result.Total)
 	}
 	result.Kind = repositoryKind(r.PathValue("login"), repo, result.Info)
 	if r.URL.Query().Get("history") == "1" {
@@ -385,7 +454,7 @@ func (a *app) labStars(w http.ResponseWriter, r *http.Request) {
 			days = 90
 		}
 		if a.retainedHistory(r.Context(), &result, days, time.Now().UTC()) {
-			reply(w, 200, result)
+			result.send(w)
 			return
 		}
 	}
@@ -401,5 +470,5 @@ func (a *app) labStars(w http.ResponseWriter, r *http.Request) {
 			result.Points = append(result.Points, p)
 		}
 	}
-	reply(w, 200, result)
+	result.send(w)
 }

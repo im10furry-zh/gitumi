@@ -12,7 +12,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"sync/atomic"
 )
 
 // Server owns the database handles for GitHub and all configured GitLab instances.
@@ -31,11 +30,11 @@ func Open() (*Server, error) {
 	a := &app{
 		db: db,
 		gh: github{
-			client:  client(),
-			base:    "https://api.github.com",
-			token:   os.Getenv("GITUMI_TOKEN"),
-			reserve: new(atomic.Int64),
-			limits:  new(windows),
+			client:    client(),
+			base:      "https://api.github.com",
+			token:     os.Getenv("GITUMI_TOKEN"),
+			anonymous: new(windows),
+			limits:    new(windows),
 		},
 	}
 	if err = a.readTheme(os.Getenv("GITUMI_THEME")); err != nil {

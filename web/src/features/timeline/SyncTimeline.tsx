@@ -18,7 +18,7 @@ import {
 } from "lucide-react"
 import { api, useUI } from "../../app/store"
 import { keyFor, statuses, urlFor, type Feed } from "../../lib/model"
-import { inPeriod, type Period } from "./calendar"
+import { inPeriod, type Period, visibleStops } from "./calendar"
 import { MonthRail } from "./MonthRail"
 import { sign, noun } from "../../lib/source"
 import { useLocale } from "../../app/preferences"
@@ -125,6 +125,8 @@ export function SyncTimeline() {
         return () => controller.abort()
     }, [live, retry])
     const stamps = useMemo(() => rows?.map((r) => Date.parse(r.at)) ?? [], [rows])
+    const current = period && stamps.some((stamp) => inPeriod(stamp, period)) ? period : null
+    const stops = useMemo(() => visibleStops(stamps, current), [stamps, current])
     if (!rows)
         return (
             <div className="empty">
@@ -150,12 +152,12 @@ export function SyncTimeline() {
     })
     const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hour12: false })
     return (
-        <MonthRail stamps={stamps} filter={period} onFilter={choose}>
+        <MonthRail stamps={stamps} filter={current} onFilter={choose}>
             <div className="sync-axis">
-                {rows.map((entry, i) => {
-                    if (!inPeriod(stamps[i], period)) return null
+                {stops.map(({ index: i, last, previous: prior }) => {
+                    const entry = rows[i]
                     const day = calendar.format(stamps[i])
-                    const first = i === 0 || day !== calendar.format(stamps[i - 1])
+                    const first = prior === undefined || day !== calendar.format(stamps[prior])
                     const previous = rows[i + 1]
                     const delta =
                         previous && !entry.partial && !previous.partial ? entry.count - previous.count : 0
@@ -169,7 +171,7 @@ export function SyncTimeline() {
                                     {day}
                                 </div>
                             )}
-                            <div className="event-line">
+                            <div className="event-line" data-last={last || undefined}>
                                 <time dateTime={entry.at} title={date(entry.at)}>
                                     {time.format(stamps[i])}
                                 </time>

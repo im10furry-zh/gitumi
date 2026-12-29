@@ -5,11 +5,12 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { lazy, Suspense, useEffect, useMemo, memo } from "react"
+import { lazy, Suspense, useEffect, useMemo, memo, useState } from "react"
+import type { Issue } from "../../shared/api"
 import { createRoot } from "react-dom/client"
 import { useDebouncedValue } from "@tanstack/react-pacer"
 import { RefreshCw } from "lucide-react"
-import { useUI, useDiff, useFields } from "./app/store"
+import { useUI, useDiff, useFields, loadDetails, cancelNavigation } from "./app/store"
 import {
     filter,
     summary,
@@ -22,11 +23,13 @@ import {
     type Feed,
 } from "./lib/model"
 import { Details, Controls, Waterfall, Empty } from "./features/feed/Flow"
+import { useFeedEntrance } from "./features/feed/entrance"
 import { Header, Profile, Notice } from "./components/Shell"
 import { useRoutes } from "./app/router"
 import { bootFeed, useMetadata } from "./app/seo"
 import { routeLogin } from "./lib/links"
-import { gitlab } from "./lib/source"
+import { hasNextPage } from "./lib/requests"
+import { detailBatch } from "./lib/changes"
 import { useLocale, useTheme } from "./app/preferences"
 import { Stats } from "./features/stats/Stats"
 import { Timeline } from "./features/timeline/Timeline"
@@ -42,10 +45,13 @@ import "./features/timeline/axis.css"
 import "./features/stats/contributions.css"
 import { designVars, restoreDesigns, useDesign } from "./features/appearance/appearance"
 import { PictureLayer } from "./features/appearance/Picture"
+const Issues = lazy(() => import("./features/issues/Issues").then((module) => ({ default: module.Issues })))
 const ThemeEditor = lazy(() => import("./features/appearance/ThemeEditor"))
 const StarStudio = lazy(() => import("./features/stars/StarStudio"))
 
 const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
+    useFeedEntrance(feed.user.login.toLowerCase())
+    const [issueRows, showIssues] = useState<Issue[]>([])
     const { tab, sort, query, days, repo, status, range, set, busy, load } = useFields(
         "tab",
         "sort",
@@ -59,7 +65,7 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
         "load",
     )
     const snapshots = useUI((s) => s.tab === "timeline" && s.syncView)
-    const { t } = useLocale()
+    const { t, locale } = useLocale()
     const [search] = useDebouncedValue(query, { wait: 160 })
     const now = Date.parse(feed.at)
     const repos = useMemo(
@@ -70,16 +76,31 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
         () => byRange(filter(feed.items, repo, 0, search, sort, now), range, days, now),
         [feed.items, repo, days, range, search, sort, now],
     )
-    const needs = !snapshots && !!(range.minLines || range.maxLines || (tab === "flow" && changeSort(sort)))
+    const needs =
+        !snapshots &&
+        tab !== "issues" &&
+        tab !== "stars" &&
+        !!(range.minLines || range.maxLines || (tab === "flow" && changeSort(sort)))
     const changes = useDiff((s) => (needs ? s.data : null))
-    const paused = useDiff((s) => s.paused)
+    const until = useDiff((s) => (needs ? s.pausedUntil : 0))
+    const loading = useDiff((s) => needs && s.loading)
     const all = useMemo(
         () => (snapshots ? feed.items : changes ? byChanges(base, changes, sort, range) : base),
         [base, sort, changes, range, snapshots, feed.items],
     )
     const missing = changes ? base.filter((p) => !changes[keyFor(p)]) : []
     useEffect(() => {
-        if (needs) for (const p of base.slice(0, 30)) useDiff.getState().fetch(p, feed)
+        if (!needs) return
+        const known = useDiff.getState().data
+        let current = true
+        loadDetails(
+            feed,
+            base.filter((p) => !known[keyFor(p)]),
+            () => current,
+        )
+        return () => {
+            current = false
+        }
     }, [needs, base, feed])
     const dateLabel = days
         ? t(periods[days as keyof typeof periods])
@@ -94,8 +115,12 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
     const stats = useMemo(() => (items === all ? counts : summary(items)), [items, all, counts])
     return (
         <>
-            <Profile feed={feed} stats={stats} />
-            {feed.partial && tab !== "stars" && !snapshots && (
+            {tab === "issues" ? (
+                <Profile feed={feed} issues={issueRows} />
+            ) : (
+                <Profile feed={feed} stats={stats} />
+            )}
+            {feed.partial && tab !== "stars" && tab !== "issues" && !snapshots && (
                 <aside className="criteria sample-size">
                     <span>
                         {t(
@@ -105,18 +130,23 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
                             { count: feed.items.length, total: feed.total },
                         )}
                     </span>
-                    {!gitlab &&
-                        feed.project &&
-                        (feed.pages ?? 0) < 10 &&
-                        feed.items.length < Math.min(feed.limit ?? 1000, feed.total) && (
-                            <button disabled={busy} onClick={() => void load(feed.user.login, "more")}>
-                                {t("加载更多")}
-                            </button>
-                        )}
+                    {hasNextPage(feed) && (
+                        <button disabled={busy} onClick={() => void load(feed.user.login, "more")}>
+                            {t("加载更多")}
+                        </button>
+                    )}
                 </aside>
             )}
             <div className="page-pane">
-                {tab === "stars" ? (
+                {tab === "issues" ? (
+                    <Suspense fallback={<div className="empty">{t("正在加载…")}</div>}>
+                        <Issues
+                            key={feed.user.login + "-" + (feed.id === 0 ? "summary" : "feed")}
+                            feed={feed}
+                            onRows={showIssues}
+                        />
+                    </Suspense>
+                ) : tab === "stars" ? (
                     <Suspense fallback={<div className="empty">{t("正在读取 Star 数据…")}</div>}>
                         <StarStudio key={feed.user.login} feed={feed} />
                     </Suspense>
@@ -152,20 +182,28 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
                                         : "缺少明细的 PR 排在末尾 · {n}",
                                     { n: missing.length },
                                 )}
-                                {paused ? t("GitHub 请求额度暂时用完，请稍后再同步") : null}
+                                {until
+                                    ? t("改动明细暂缓，可在 {time} 后重试", {
+                                          time: new Date(until * 1000).toLocaleTimeString(locale, {
+                                              hour12: false,
+                                          }),
+                                      })
+                                    : null}
                                 <button
-                                    disabled={paused}
-                                    onClick={() =>
-                                        missing.slice(0, 30).forEach((p) => useDiff.getState().fetch(p, feed))
-                                    }
+                                    disabled={!!until || loading}
+                                    onClick={() => loadDetails(feed, missing)}
                                 >
-                                    {t("补全明细")}
+                                    {loading
+                                        ? t("正在加载…")
+                                        : t("补全 {count} 条明细", {
+                                              count: Math.min(detailBatch, missing.length),
+                                          })}
                                 </button>
                             </aside>
                         )}
                         <div className="result-pane">
                             {tab === "flow" ? (
-                                <Waterfall key={feed.user.login + "-" + feed.id} items={items} />
+                                <Waterfall key={feed.user.login} items={items} />
                             ) : tab === "timeline" ? (
                                 <Timeline items={items} />
                             ) : items.length ? (
@@ -190,6 +228,7 @@ function App() {
         "load",
         "failedSubject",
     )
+    const issueView = useUI((s) => s.tab === "issues")
     const theme = useTheme()
     const design = useDesign((s) => s.active?.design)
     const editing = useDesign((s) => s.editing)
@@ -197,23 +236,35 @@ function App() {
     useEffect(() => {
         document.documentElement.lang = locale
     }, [locale])
+    useEffect(() => {
+        window.addEventListener("popstate", cancelNavigation)
+        return () => window.removeEventListener("popstate", cancelNavigation)
+    }, [])
     useRoutes()
     useMetadata()
     useEffect(() => {
+        if (issueView) return
         const current = useUI.getState()
         const user = routeLogin(new URL(location.href)) || current.login
-        if (!current.feed) void load(user)
-        else if (Date.now() - Date.parse(current.feed.at) > 900000) void load(user, "sync")
-    }, [load])
+        if (!current.feed?.id) void load(user)
+        else if (
+            !current.feed.retryAt &&
+            !current.feed.warning &&
+            Date.now() - Date.parse(current.feed.at) > 900000
+        )
+            void load(user, "sync")
+    }, [load, issueView])
     useEffect(() => {
-        if (!feed) return
+        if (!feed || feed.retryAt) return
         const interval = window.setInterval(() => {
-            if (document.visibilityState === "visible" && !useUI.getState().busy) void load(login, "sync")
+            if (document.visibilityState !== "visible" || useUI.getState().busy) return
+            if (issueView) useUI.setState((s) => ({ issueRefresh: s.issueRefresh + 1 }))
+            else void load(login, "sync")
         }, 900000)
         return () => clearInterval(interval)
-    }, [login, feed, load])
+    }, [login, feed, load, issueView])
     useEffect(() => {
-        if (!feed?.retryAt) return
+        if (issueView || !feed?.retryAt) return
         const due = feed.retryAt * 1000 + 1500
         const retry = () => {
             if (
@@ -230,7 +281,7 @@ function App() {
             window.clearTimeout(timer)
             document.removeEventListener("visibilitychange", retry)
         }
-    }, [feed, login, load])
+    }, [feed, login, load, issueView])
     return (
         <div
             className="app"
@@ -245,7 +296,7 @@ function App() {
             <Header />
             <main className="wrap">
                 <Notice />
-                {feed ? (
+                {feed && (feed.id || issueView) ? (
                     <Dashboard feed={feed} />
                 ) : (
                     <div className="empty">
@@ -271,6 +322,10 @@ function App() {
         </div>
     )
 }
-bootFeed()
-void restoreDesigns()
-createRoot(document.getElementById("root")!).render(<App />)
+if (location.pathname === "/oauth/github/callback") {
+    void import("./features/github/authorize").then(({ relay }) => relay())
+} else {
+    bootFeed()
+    void restoreDesigns()
+    createRoot(document.getElementById("root")!).render(<App />)
+}

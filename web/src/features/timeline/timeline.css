@@ -36,6 +36,7 @@
     margin: 0 auto;
 }
 .event-line {
+    --dot-offset: 16px;
     display: grid;
     grid-template-columns: 65px 34px minmax(0, 1fr);
     gap: 18px;
@@ -52,6 +53,10 @@
     background: var(--line);
     width: 2px;
 }
+.event-line[data-last]::before {
+    bottom: auto;
+    height: var(--dot-offset);
+}
 .event-line time {
     font-size: 13px;
     font-variant-numeric: tabular-nums;
@@ -62,7 +67,7 @@
     width: 34px;
     height: 34px;
     border-radius: 50%;
-    margin-top: 16px;
+    margin-top: var(--dot-offset);
     display: grid;
     place-items: center;
     position: relative;

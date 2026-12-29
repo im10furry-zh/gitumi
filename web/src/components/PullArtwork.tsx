@@ -8,7 +8,7 @@
 import { memo, useEffect, useId, useMemo, useState, useSyncExternalStore, type Ref } from "react"
 import { FileDiff, GitCommitHorizontal, MessageSquare, MessageSquareCode } from "lucide-react"
 import { keyFor, type PR, type Diff } from "../lib/model"
-import { useUI, useDiff, canPreload, watchPreview } from "../app/store"
+import { useUI, useDiff, watchPreview } from "../app/store"
 import { avatarURL, sign } from "../lib/source"
 import { artFont } from "../i18n"
 import type { Depth } from "../features/feed/masonry"
@@ -234,7 +234,7 @@ export const PullArtwork = memo(function PullArtwork({
     const login = p.author || feed.user.login
     const d = useDiff((s) => s.data[keyFor(p)]) ?? feed.changes[keyFor(p)]
     useEffect(() => {
-        if (!sample && (detail || canPreload(p, feed))) return watchPreview(p, feed)
+        if (!sample) return watchPreview(p, feed, detail)
     }, [p, feed, sample, detail])
     const ready = useSyncExternalStore(listenToFonts, fontStatus)
     const limit = 3 + Math.ceil(spread * 0.03)

@@ -135,8 +135,11 @@ func (c starCache) points(total int, created string, from int64) ([]point, strin
 }
 
 func (a *app) starHistory(ctx context.Context, g github, result *starResult, days int, now time.Time) bool {
-	a.starMu.Lock()
-	defer a.starMu.Unlock()
+	release, err := a.requests.acquire(ctx, "history:"+result.Repo)
+	if err != nil {
+		return false
+	}
+	defer release()
 	var c starCache
 	var raw []byte
 	if a.db.QueryRow("SELECT body FROM star_history WHERE repo=?", result.Repo).Scan(&raw) == nil {
@@ -154,7 +157,7 @@ func (a *app) starHistory(ctx context.Context, g github, result *starResult, day
 		if !stale && c.covers(from) {
 			break
 		}
-		if ctx.Err() != nil || g.reserve != nil && g.reserve.Load() > time.Now().Unix() {
+		if ctx.Err() != nil || g.detailRetry() > time.Now().Unix() {
 			stopped = true
 			break
 		}

@@ -56,7 +56,7 @@ type webPage struct {
 var seoHead = template.Must(template.New("head").Parse(`<title>{{.Title}}</title>
 <meta name="description" content="{{.Description}}">
 {{if .NoIndex}}<meta name="robots" content="noindex,follow">{{else}}<link rel="canonical" href="{{.Canonical}}">{{end}}
-<link rel="alternate" type="application/rss+xml" href="{{.RSS}}" title="{{.Login}} · {{.Platform}} {{.Short}}">
+{{if .RSS}}<link rel="alternate" type="application/rss+xml" href="{{.RSS}}" title="{{.Login}} · {{.Platform}} {{.Short}}">{{end}}
 <meta property="og:type" content="website">
 <meta property="og:url" content="{{.Canonical}}">
 <meta property="og:title" content="{{.Title}}">
@@ -72,10 +72,10 @@ var seoHead = template.Must(template.New("head").Parse(`<title>{{.Title}}</title
 var seoBody = template.Must(template.New("body").Parse(`<div id="root"><div class="app"><main class="wrap server-page">
 <h1>{{.Title}}</h1>
 <p>{{.Description}}</p>
-<nav><a href="{{.Home}}">{{.Text.Feed}}</a><a href="{{.Home}}/stats">{{.Text.Stats}}</a><a href="{{.Home}}/stars">{{.Text.Stars}}</a><a href="{{.Home}}/timeline">{{.Text.Timeline}}</a></nav>
+<nav><a href="{{.Home}}">{{.Text.Feed}}</a><a href="{{.Home}}/issues">Issues</a><a href="{{.Home}}/stats">{{.Text.Stats}}</a><a href="{{.Home}}/stars">{{.Text.Stars}}</a><a href="{{.Home}}/timeline">{{.Text.Timeline}}</a></nav>
 {{if .Main}}<pre>{{.Main}}</pre>{{end}}
 <ul>{{range .Links}}<li>{{if .Date}}<time>{{.Date}}</time>{{end}}<a href="{{.URL}}">{{.Text}}</a></li>{{end}}</ul>
-<a href="{{.Profile}}">{{.Text.Profile}}</a><a href="{{.RSS}}">RSS</a>
+<a href="{{.Profile}}">{{.Text.Profile}}</a>{{if .RSS}}<a href="{{.RSS}}">RSS</a>{{end}}
 </main></div></div>{{if .Initial}}<script type="application/json" id="initial-feed">{{.Initial}}</script>{{end}}`))
 
 func originFor(r *http.Request) string {
@@ -105,7 +105,7 @@ func (a *app) buildPage(r *http.Request, login, section string, data snapshot) (
 	}
 	home := a.subjectPath(login)
 	avatar := login
-	if data.Project != nil && a.lab == nil {
+	if a.validProject(login) && a.lab == nil {
 		avatar = strings.Split(login, "/")[0]
 	}
 	platform, short := "GitHub", "PR"
@@ -114,13 +114,16 @@ func (a *app) buildPage(r *http.Request, login, section string, data snapshot) (
 		text.Feed = strings.ReplaceAll(text.Feed, "PR", "MR")
 		text.Profile = strings.ReplaceAll(text.Profile, "GitHub", "GitLab")
 	}
-	if data.Project != nil {
+	if a.validProject(login) {
 		text.Profile = platform + " · " + login
 	}
 	page := webPage{Login: login, Platform: platform, Short: short, Text: text, Profile: a.webBase() + "/" + login, Home: home,
 		Canonical: origin + home, Image: origin + a.prefix() + "/api/avatar/" + url.PathEscape(avatar), RSS: origin + a.prefix() + "/api/rss/" + url.PathEscape(login)}
 	if section != "" {
 		page.Canonical += "/" + section
+	}
+	if section == "issues" {
+		return a.issuePage(page, data), http.StatusOK
 	}
 	if data.ID == 0 {
 		page.NoIndex = true
@@ -289,6 +292,7 @@ func (a *app) buildPage(r *http.Request, login, section string, data snapshot) (
 
 func (a *app) pages(mux *http.ServeMux, web fs.FS) {
 	shell, _ := fs.ReadFile(web, "index.html")
+	clientID := configuredClientID()
 	defaultUser := setting("GITUMI_USER", "im10furry-zh")
 	if a.lab != nil {
 		defaultUser = a.lab.Default
@@ -315,7 +319,7 @@ func (a *app) pages(mux *http.ServeMux, web fs.FS) {
 		if r.PathValue("number") != "" {
 			section = "pr"
 		}
-		if !a.validSubject(login) || (section != "" && section != "stars" && section != "stats" && section != "timeline" && section != "pr") {
+		if !a.validSubject(login) || (section != "" && section != "stars" && section != "stats" && section != "timeline" && section != "issues" && section != "pr") {
 			http.NotFound(w, r)
 			return
 		}
@@ -325,7 +329,15 @@ func (a *app) pages(mux *http.ServeMux, web fs.FS) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
-		data, status, err := a.snapshotFor(ctx, login, 0, false, false)
+		var data snapshot
+		var status int
+		var err error
+		if section == "issues" {
+			// Loading Issues must not spend any pull request search quota.
+			data, _ = a.db.read(login, 0)
+		} else {
+			data, status, err = a.snapshotFor(ctx, login, 0, 0, 0)
+		}
 		page, code := a.buildPage(r, login, section, data)
 		if err != nil {
 			code = status
@@ -337,6 +349,12 @@ func (a *app) pages(mux *http.ServeMux, web fs.FS) {
 			return
 		}
 		html := strings.Replace(string(shell), `<html lang="zh-CN">`, `<html lang="`+page.Text.Language+`">`, 1)
+		if len(a.siteTheme) == 0 {
+			head.WriteString(`<meta name="gitumi-theme" content="none">`)
+		}
+		if a.lab == nil && clientID != "" && oauthOrigin(r) != "" {
+			head.WriteString(`<meta name="gitumi-oauth" content="` + clientID + `">`)
+		}
 		if len(a.sources) > 0 {
 			meta, _ := json.Marshal(a.sources)
 			head.WriteString(`<script type="application/json" id="instances">` + string(meta) + "</script>")
@@ -376,7 +394,7 @@ func (a *app) pages(mux *http.ServeMux, web fs.FS) {
 			XMLName xml.Name `xml:"http://www.sitemaps.org/schemas/sitemap/0.9 urlset"`
 			Items   []entry  `xml:"url"`
 		}{}
-		for _, path := range []string{"", "/stats", "/stars", "/timeline"} {
+		for _, path := range []string{"", "/stats", "/stars", "/timeline", "/issues"} {
 			out.Items = append(out.Items, entry{home + path, ""})
 		}
 		// Never enumerate other accounts in the local database.
@@ -389,4 +407,52 @@ func (a *app) pages(mux *http.ServeMux, web fs.FS) {
 		_, _ = w.Write([]byte(xml.Header))
 		_ = xml.NewEncoder(w).Encode(out)
 	})
+}
+
+func (a *app) issuePage(page webPage, data snapshot) webPage {
+	page.Title = page.Login + " · " + page.Platform + " Issues"
+	page.RSS += "?type=issues"
+	page.Short = "Issues"
+	label := page.Login
+	if !a.validProject(page.Login) {
+		label = "@" + label
+	}
+	switch page.Text.Language {
+	case "zh-CN":
+		page.Description = label + " 的公开 Issues · 进行中与已关闭的议题"
+	case "zh-TW":
+		page.Description = label + " 的公開 Issues · 進行中與已關閉的議題"
+	case "ja":
+		page.Description = label + " の公開 Issues · オープンとクローズ済みの課題"
+	default:
+		if a.validProject(page.Login) {
+			page.Description = "Open and closed public issues in " + label
+		} else {
+			page.Description = "Public issues opened by " + label
+		}
+	}
+	cached, fresh := a.db.cachedIssues(issueQuery{subject: page.Login, page: 1})
+	if !fresh && data.ID == 0 {
+		page.NoIndex = true
+	}
+	links := []map[string]any{}
+	if fresh {
+		for i, row := range cached.Items {
+			if i >= 50 {
+				break
+			}
+			u := a.issueURL(row)
+			title := fmt.Sprintf("%s #%d · %s", row.Repo, row.Number, row.Title)
+			page.Links = append(page.Links, pageLink{u, title, row.Created})
+			links = append(links, map[string]any{"@type": "ListItem", "position": i + 1, "name": title, "url": u})
+		}
+	}
+	page.Schema = map[string]any{"@context": "https://schema.org", "@type": "CollectionPage", "name": page.Title,
+		"description": page.Description, "url": page.Canonical, "mainEntity": map[string]any{"@type": "ItemList", "itemListElement": links}}
+	if data.ID > 0 && len(data.Items) <= 100 {
+		if b, _ := json.Marshal(data); len(b) < 384<<10 {
+			page.Initial = &data
+		}
+	}
+	return page
 }

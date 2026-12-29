@@ -25,19 +25,17 @@ import (
 )
 
 type app struct {
-	lab          *gitLab
-	sources      []sourceConfig
-	db           *store
-	gh           github
-	syncMu       sync.Mutex
-	starMu       sync.Mutex
-	diffMu       sync.Mutex
-	blockedUntil time.Time
-	detailIndex  map[string]pull
-	indexID      int64
-	indexLogin   string
-	siteTheme    []byte
-	themeFormat  string
+	lab         *gitLab
+	sources     []sourceConfig
+	db          *store
+	gh          github
+	requests    requests
+	indexMu     sync.Mutex
+	detailIndex map[string]pull
+	indexID     int64
+	indexLogin  string
+	siteTheme   []byte
+	themeFormat string
 }
 
 // Read one explicitly configured theme. HTTP requests never choose local paths.
@@ -75,7 +73,9 @@ func (a *app) readTheme(path string) error {
 
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -93,20 +93,34 @@ func (a *app) retryTime() int64 {
 
 func (a *app) load(w http.ResponseWriter, r *http.Request) {
 	login := r.PathValue("login")
-	id, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
-	if r.URL.Query().Has("at") && (err != nil || id <= 0) {
+	q := r.URL.Query()
+	id, err := strconv.ParseInt(q.Get("at"), 10, 64)
+	if q.Has("at") && (err != nil || id <= 0) {
 		fail(w, 400, "快照编号无效")
 		return
 	}
-	data, code, err := a.snapshotFor(r.Context(), login, id, r.URL.Query().Get("refresh") == "1", r.URL.Query().Get("more") == "1")
+	from := 0
+	var refreshAfter time.Duration
+	if q.Get("more") == "1" {
+		from = -1
+		if q.Has("from") {
+			from, err = strconv.Atoi(q.Get("from"))
+			if err != nil || from < 1 || from > 10 {
+				fail(w, 400, "分页参数无效")
+				return
+			}
+		}
+	} else if q.Get("refresh") == "1" {
+		refreshAfter = 30 * time.Second
+	}
+	data, code, err := a.snapshotFor(r.Context(), login, id, refreshAfter, from)
 	if err != nil {
 		if err == errQuota {
 			until := a.retryTime()
 			if a.lab == nil {
 				until = max(until, a.gh.pause("/users/"))
 			}
-			w.Header().Set("Retry-After", strconv.FormatInt(max(1, until-time.Now().Unix()), 10))
-			reply(w, 429, map[string]any{"error": err.Error(), "retryAt": until})
+			limited(w, until)
 			return
 		}
 		fail(w, code, err.Error())
@@ -115,33 +129,64 @@ func (a *app) load(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, data)
 }
 
-func (a *app) snapshotFor(ctx context.Context, login string, id int64, refresh, more bool) (snapshot, int, error) {
-	if id == 0 {
-		a.syncMu.Lock()
-		defer a.syncMu.Unlock()
+func limited(w http.ResponseWriter, until int64) {
+	now := time.Now().Unix()
+	until = max(until, now+1)
+	w.Header().Set("Retry-After", strconv.FormatInt(until-now, 10))
+	reply(w, 429, map[string]any{"error": errQuota.Error(), "retryAt": until})
+}
+
+// Refresh and pagination write a single timeline per subject. Never wait for
+// an upstream request to read a snapshot that is already usable.
+func (a *app) snapshotFor(ctx context.Context, login string, id int64, refreshAfter time.Duration, from int) (snapshot, int, error) {
+	// Ordinary reads never queue behind an explicit refresh. Legacy clients
+	// without a page cursor capture the current one before waiting.
+	if id > 0 || refreshAfter == 0 && from <= 0 {
+		cached, err := a.db.read(login, id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return snapshot{}, 500, errors.New("读取本地数据库失败")
+		}
+		if id > 0 && err != nil {
+			return snapshot{}, 404, errors.New("快照已过期")
+		}
+		if err == nil && (id > 0 || from == 0 || !cached.HasMore) {
+			return cached, 200, nil
+		}
+		from = cached.Pages
 	}
-	old, err := a.db.read(login, id)
+	release, err := a.requests.acquire(ctx, "feed:"+login)
+	if err != nil {
+		return snapshot{}, http.StatusRequestTimeout, err
+	}
+	defer release()
+	old, err := a.db.read(login, 0)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return snapshot{}, 500, errors.New("读取本地数据库失败")
 	}
-	if id > 0 && err != nil {
-		return snapshot{}, 404, errors.New("快照已过期")
-	}
-	at, _ := time.Parse(time.RFC3339, old.At)
-	more = more && a.lab == nil && old.Project != nil && old.Pages < 10 && len(old.Items) < min(1000, old.Total)
-	if id > 0 || (err == nil && !more && (!refresh || time.Since(at) < 30*time.Second)) {
-		return old, 200, nil
+	if err == nil {
+		if from > 0 {
+			if !old.HasMore || from != old.Pages {
+				return old, 200, nil
+			}
+		} else {
+			at, _ := time.Parse(time.RFC3339, old.At)
+			if refreshAfter == 0 || time.Since(at) < refreshAfter {
+				return old, 200, nil
+			}
+		}
+	} else {
+		from = 0
 	}
 
-	f, err := a.fetch(ctx, login, old, more)
-	if err != nil || (f.Partial && len(f.Items) < len(old.Items) && len(f.Items) < min(f.Total, 1000)) {
+	f, err := a.fetch(ctx, login, old, from != 0)
+	if ctx.Err() != nil {
+		return snapshot{}, http.StatusRequestTimeout, ctx.Err()
+	}
+	if err != nil {
 		if old.ID != 0 {
-			old.Warning = "本次结果不完整，正在显示上次同步的数据"
-			if err != nil {
-				old.Warning = err.Error()
-				if err == errQuota {
-					old.RetryAt = a.retryTime()
-				}
+			old.Warning = err.Error()
+			if err == errQuota {
+				old.RetryAt = a.retryTime()
 			}
 			return old, 200, nil
 		}
@@ -169,84 +214,102 @@ func (a *app) history(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, entries)
 }
 
-// Only request details for a PR already present in the user's public feed.
-func (a *app) diff(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		fail(w, 400, "快照编号无效")
-		return
-	}
-	a.diffMu.Lock()
-	defer a.diffMu.Unlock()
-	if r.Context().Err() != nil {
-		return
-	}
-	login := r.PathValue("login")
-	// Avoid decoding the entire snapshot on every virtual-list mount.
-	if id != a.indexID || login != a.indexLogin {
-		snap, err := a.db.read(login, id)
+// The index contains only public PR versions from one snapshot. Keep the
+// lock local to index lookup, never across an upstream HTTP request.
+func (a *app) lookup(login string, id int64, key string) (pull, bool) {
+	a.indexMu.Lock()
+	defer a.indexMu.Unlock()
+	if id != a.indexID || !strings.EqualFold(login, a.indexLogin) {
+		snap, err := a.db.readFeed(login, id)
 		if err != nil {
-			fail(w, 404, "快照不存在")
-			return
+			return pull{}, false
 		}
 		a.indexID, a.indexLogin = id, login
 		a.detailIndex = make(map[string]pull, len(snap.Items))
 		for _, p := range snap.Items {
 			a.detailIndex[version(p)] = p
 		}
+	} else {
+		// If a snapshot was pruned, its index must no longer authorize lookups.
+		var exists int
+		if a.db.QueryRow("SELECT 1 FROM snapshots WHERE id=? AND login=?", id, login).Scan(&exists) != nil {
+			return pull{}, false
+		}
+	}
+	p, ok := a.detailIndex[key]
+	return p, ok
+}
+
+func (a *app) diff(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		fail(w, 400, "快照编号无效")
+		return
 	}
 	key := r.URL.Query().Get("key")
-	p, ok := a.detailIndex[key]
+	p, ok := a.lookup(r.PathValue("login"), id, key)
 	if !ok {
 		fail(w, 404, "未找到对应的 PR")
 		return
 	}
-	var cached []byte
-	var c changes
-	hit := a.db.QueryRow("SELECT body FROM changes WHERE ref=?", key).Scan(&cached) == nil && json.Unmarshal(cached, &c) == nil
 	extras := a.lab == nil && r.URL.Query().Get("preview") == "1"
-	if hit && (!extras || (c.ReviewCount != nil && c.Languages != nil)) {
-		reply(w, 200, c)
+	c, err := a.changeDetails(r.Context(), p, extras)
+	if err == errQuota {
+		until := a.gh.detailRetry()
+		if a.lab != nil {
+			until = a.retryTime()
+		}
+		limited(w, until)
 		return
 	}
-	if time.Now().Before(a.blockedUntil) && !hit {
-		w.Header().Set("Retry-After", strconv.FormatInt(max(1, a.blockedUntil.Unix()-time.Now().Unix()), 10))
-		fail(w, 429, errQuota.Error())
+	if err != nil {
+		w.WriteHeader(http.StatusNoContent)
 		return
+	}
+	if !extras || c.ReviewCount != nil && c.Languages != nil {
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+	}
+	reply(w, 200, c)
+}
+
+func (s *store) cachedChanges(key string) (changes, bool) {
+	var c changes
+	var raw []byte
+	ok := s.QueryRow("SELECT body FROM changes WHERE ref=?", key).Scan(&raw) == nil && json.Unmarshal(raw, &c) == nil
+	return c, ok
+}
+
+func (a *app) changeDetails(ctx context.Context, p pull, extras bool) (changes, error) {
+	key := version(p)
+	c, hit := a.db.cachedChanges(key)
+	if hit && (!extras || c.ReviewCount != nil && c.Languages != nil) {
+		return c, nil
+	}
+	release, err := a.requests.acquire(ctx, "changes:"+key)
+	if err != nil {
+		return c, err
+	}
+	defer release()
+	c, hit = a.db.cachedChanges(key)
+	if hit && (!extras || c.ReviewCount != nil && c.Languages != nil || !a.extrasAvailable(ctx)) {
+		return c, nil
 	}
 	if !hit {
 		if a.lab != nil {
-			c, err = a.lab.diff(r.Context(), p)
-			if err != nil && err != errQuota {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
+			c, err = a.lab.diff(ctx, p)
 		} else {
-			c, err = a.gh.diff(r.Context(), p)
-		}
-		if err == errQuota {
-			a.blockedUntil = a.gh.detailRetry()
-			if a.lab != nil {
-				a.blockedUntil = time.Unix(a.retryTime(), 0)
-			}
-			w.Header().Set("Retry-After", strconv.FormatInt(max(1, a.blockedUntil.Unix()-time.Now().Unix()), 10))
-			fail(w, 429, err.Error())
-			return
+			c, err = a.gh.diff(ctx, p)
 		}
 		if err != nil {
-			fail(w, 502, "暂无代码变更明细")
-			return
+			return c, err
 		}
 	}
 	if extras {
-		a.enrich(r.Context(), p, &c)
+		a.enrich(ctx, p, &c)
 	}
 	body, _ := json.Marshal(c)
-	if _, err = a.db.Exec("INSERT OR REPLACE INTO changes VALUES(?,?)", key, body); err != nil {
-		fail(w, 500, "写入失败")
-		return
-	}
-	reply(w, 200, c)
+	_, err = a.db.Exec("INSERT OR REPLACE INTO changes VALUES(?,?)", key, body)
+	return c, err
 }
 
 func (a *app) document(w http.ResponseWriter, r *http.Request) {
@@ -260,11 +323,17 @@ func (a *app) document(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "未找到对应的 PR")
 		return
 	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
 	reply(w, 200, map[string]string{"body": markdown})
 }
 
 func (a *app) avatar(w http.ResponseWriter, r *http.Request) {
 	login := r.PathValue("login")
+	release, err := a.requests.acquire(r.Context(), "avatar:"+login)
+	if err != nil {
+		return
+	}
+	defer release()
 	var img []byte
 	var format string
 	var at int64
@@ -299,6 +368,9 @@ func (a *app) avatar(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) routes() http.Handler {
 	mux := http.NewServeMux()
+	if a.lab == nil {
+		a.oauthRoutes(mux)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if a.db.PingContext(r.Context()) != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
@@ -313,6 +385,7 @@ func (a *app) routes() http.Handler {
 		"rss/{login}":       a.rss,
 		"stars/{login}":     a.stars,
 		"feed/{login}":      a.load,
+		"issues/{login}":    a.issues,
 		"history/{login}":   a.history,
 		"diff/{login}/{id}": a.diff,
 		"avatar/{login}":    a.avatar,
@@ -332,6 +405,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/site-theme", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if len(a.siteTheme) == 0 {
+			w.Header().Set("Cache-Control", "private, max-age=300")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

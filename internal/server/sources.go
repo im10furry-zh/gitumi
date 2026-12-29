@@ -164,7 +164,7 @@ func (s *Server) mountSources(a *app, path string) (http.Handler, error) {
 		c := client()
 		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		lab := &gitLab{sourceConfig: src, client: c, token: os.Getenv(src.TokenEnv)}
-		sub := &app{lab: lab, gh: github{client: c}, db: db, sources: a.sources}
+		sub := &app{lab: lab, gh: github{client: c}, db: db, sources: a.sources, siteTheme: a.siteTheme, themeFormat: a.themeFormat}
 		if !sub.validSubject(src.Default) {
 			return nil, fmt.Errorf("invalid GitLab default for %s", src.ID)
 		}
@@ -174,31 +174,57 @@ func (s *Server) mountSources(a *app, path string) (http.Handler, error) {
 	return root, nil
 }
 
-func (a *app) projectInfo(ctx context.Context, name string, prev *repositoryInfo) (repositoryInfo, error) {
+// Catalogs, project pages and star charts all cache the same public
+// repository metadata. Only the detailed endpoint supplies a fork's parent.
+func (a *app) repository(ctx context.Context, g github, name string, wantParent, wantCreated bool) (repositoryInfo, int64, error) {
+	release, err := a.requests.acquire(ctx, "project:"+name)
+	if err != nil {
+		return repositoryInfo{}, 0, err
+	}
+	defer release()
 	var checked int64
 	var raw []byte
 	var meta repositoryInfo
-	if a.db.QueryRow("SELECT checked,body FROM project_meta WHERE repo=?", name).Scan(&checked, &raw) == nil &&
-		time.Since(time.Unix(checked, 0)) < time.Hour && json.Unmarshal(raw, &meta) == nil {
-		return meta, nil
+	if a.db.QueryRow("SELECT body FROM repo_info WHERE repo=?", name).Scan(&raw) == nil && json.Unmarshal(raw, &meta) == nil && validPublicRepo(meta.FullName) && meta.public() {
+		_ = a.db.QueryRow("SELECT at FROM stars WHERE repo=? ORDER BY at DESC LIMIT 1", meta.FullName).Scan(&checked)
+		needParent := wantParent && meta.Fork != nil && *meta.Fork && meta.Parent == nil
+		if time.Since(time.Unix(checked, 0)) < time.Hour && !needParent && (!wantCreated || meta.Created != "") {
+			return meta, checked, nil
+		}
 	}
-	if err := a.gh.get(ctx, "/repos/"+name, &meta); err != nil {
-		if prev != nil && err == errQuota {
+	var fresh repositoryInfo
+	err = g.get(ctx, "/repos/"+name, &fresh)
+	if err == errMissing || !fresh.public() {
+		return repositoryInfo{}, 0, errProject
+	}
+	if err != nil {
+		return meta, checked, err
+	}
+	if fresh.FullName == "" {
+		fresh.FullName = name
+	}
+	if !validPublicRepo(fresh.FullName) {
+		return repositoryInfo{}, 0, errProject
+	}
+	if fresh.Parent != nil && (!fresh.Parent.public() || !validPublicRepo(fresh.Parent.FullName)) {
+		fresh.Parent = nil
+	}
+	now := time.Now().UTC()
+	a.db.observeProject(fresh, now)
+	return fresh, now.Unix(), nil
+}
+
+func (a *app) projectInfo(ctx context.Context, name string, prev *repositoryInfo) (repositoryInfo, error) {
+	meta, checked, err := a.repository(ctx, a.gh, name, false, false)
+	if err == errQuota || err == errNetwork {
+		if checked != 0 {
+			return meta, nil
+		}
+		if prev != nil {
 			return *prev, nil
 		}
-		if err == errMissing {
-			return meta, errProject
-		}
-		return meta, err
 	}
-	if meta.Private || !validPublicRepo(meta.FullName) {
-		return meta, errProject
-	}
-	raw, _ = json.Marshal(meta)
-	now := time.Now().UTC()
-	_, _ = a.db.Exec("INSERT OR REPLACE INTO project_meta VALUES(?,?,?)", name, now.Unix(), raw)
-	a.db.observeProject(meta, now)
-	return meta, nil
+	return meta, err
 }
 
 // A project visit already fetched an authoritative count. Reuse it for the
@@ -215,6 +241,11 @@ func (a *app) readme(w http.ResponseWriter, r *http.Request) {
 	if !strings.Contains(login, "/") {
 		project += "/" + login
 	}
+	release, err := a.requests.acquire(r.Context(), "readme:"+project)
+	if err != nil {
+		return
+	}
+	defer release()
 	var text string
 	var stamp int64
 	_ = a.db.QueryRow("SELECT checked,body FROM readmes WHERE repo=?", project).Scan(&stamp, &text)
@@ -225,8 +256,7 @@ func (a *app) readme(w http.ResponseWriter, r *http.Request) {
 			doc, err = a.labReadme(r.Context(), project)
 		} else {
 			// README lookup is anonymous even when the operator configured a token.
-			gh := a.gh
-			gh.token = ""
+			gh := a.gh.public()
 			var file struct{ Content, Encoding string }
 			err = gh.get(r.Context(), "/repos/"+project+"/readme", &file)
 			if err == nil && file.Encoding == "base64" {
@@ -241,9 +271,18 @@ func (a *app) readme(w http.ResponseWriter, r *http.Request) {
 			text = doc
 			_, _ = a.db.Exec("INSERT OR REPLACE INTO readmes VALUES(?,?,?)", project, time.Now().Unix(), text)
 		} else if stamp == 0 {
+			if err == errQuota {
+				until := a.gh.public().pause("/repos/")
+				if a.lab != nil {
+					until = a.retryTime()
+				}
+				limited(w, until)
+				return
+			}
 			reply(w, 200, map[string]string{"error": err.Error()})
 			return
 		}
 	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	reply(w, 200, map[string]string{"repo": project, "body": text})
 }

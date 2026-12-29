@@ -17,9 +17,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
@@ -59,6 +57,7 @@ type changes struct {
 
 type feed struct {
 	Pages     int               `json:"pages,omitempty"`
+	HasMore   bool              `json:"hasMore"`
 	Project   *repositoryInfo   `json:"project,omitempty"`
 	Documents map[string]string `json:"-"`
 	User      profile           `json:"user"`
@@ -67,10 +66,26 @@ type feed struct {
 	Items     []pull            `json:"items"`
 }
 
+// Search requests include is:public. If the provider also returns explicit
+// access flags, reject any conflicting record before it reaches SQLite.
+type githubVisibility struct {
+	Private      bool   `json:"private"`
+	Hidden       bool   `json:"hidden,omitempty"`
+	Internal     bool   `json:"internal,omitempty"`
+	Confidential bool   `json:"confidential,omitempty"`
+	Visibility   string `json:"visibility,omitempty"`
+}
+
+func (v githubVisibility) public() bool {
+	return !v.Private && !v.Hidden && !v.Internal && !v.Confidential && (v.Visibility == "" || v.Visibility == "public")
+}
+
 type page struct {
 	Total   int  `json:"total_count"`
 	Partial bool `json:"incomplete_results"`
 	Items   []struct {
+		githubVisibility
+		Repository         githubVisibility
 		User               struct{ Login, Type string } `json:"user"`
 		Number             int
 		Title, Body, State string
@@ -88,11 +103,11 @@ type page struct {
 }
 
 type github struct {
-	limits  *windows
-	client  *http.Client
-	base    string
-	token   string
-	reserve *atomic.Int64
+	limits    *windows
+	client    *http.Client
+	base      string
+	token     string
+	anonymous *windows
 }
 
 var (
@@ -130,14 +145,6 @@ func (g github) getPage(ctx context.Context, path string, out any, link *string)
 	}
 	defer res.Body.Close()
 	limited := g.recordLimit(path, res)
-	// Keep enough of the shared core allowance for profiles and repository counts.
-	if g.reserve != nil && res.Header.Get("X-RateLimit-Resource") == "core" {
-		remaining, parseErr := strconv.Atoi(res.Header.Get("X-RateLimit-Remaining"))
-		reset, _ := strconv.ParseInt(res.Header.Get("X-RateLimit-Reset"), 10, 64)
-		if parseErr == nil && remaining <= 8 {
-			g.reserve.Store(reset)
-		}
-	}
 	switch res.StatusCode {
 	case 404:
 		return errMissing
@@ -161,11 +168,15 @@ func (g github) getPage(ctx context.Context, path string, out any, link *string)
 
 func (a *app) fetch(ctx context.Context, login string, old snapshot, more bool) (feed, error) {
 	if a.lab != nil {
-		return a.gitLabFeed(ctx, login)
+		return a.gitLabFeed(ctx, login, old, more)
 	}
 	g := a.gh
 	f := feed{User: old.User, Items: []pull{}, Documents: map[string]string{}}
+	if g.pause("/search/issues") > time.Now().Unix() {
+		return f, errQuota
+	}
 	project := strings.Contains(login, "/")
+	fallback := false
 	qualifier := "author:"
 	if project {
 		meta, err := a.projectInfo(ctx, login, old.Project)
@@ -183,13 +194,18 @@ func (a *app) fetch(ctx context.Context, login string, old snapshot, more bool) 
 		if err := a.db.QueryRow("SELECT checked FROM profile_times WHERE login=?", login).Scan(&last); err != nil && old.ID > 0 {
 			_, _ = a.db.Exec("INSERT OR IGNORE INTO profile_times VALUES(?,?)", login, last)
 		}
-		if old.ID == 0 || time.Since(time.Unix(last, 0)) >= 6*time.Hour {
+		if old.ID == 0 || (!more && time.Since(time.Unix(last, 0)) >= 6*time.Hour) {
 			var user profile
 			if err := g.get(ctx, "/users/"+login, &user); err == nil {
 				f.User = user
 				_, _ = a.db.Exec("INSERT OR REPLACE INTO profile_times VALUES(?,?)", login, time.Now().Unix())
-			} else if old.ID == 0 || err != errQuota {
+			} else if err != errQuota {
 				return f, err
+			} else if old.ID == 0 {
+				// A public PR returned for this author confirms the login.
+				// Do not assume the account exists on empty results.
+				fallback = true
+				f.User.Login = login
 			}
 		}
 		if !validLogin.MatchString(f.User.Login) {
@@ -197,87 +213,132 @@ func (a *app) fetch(ctx context.Context, login string, old snapshot, more bool) 
 		}
 	}
 	query := url.QueryEscape(qualifier + f.User.Login + " is:pr is:public")
-	seen := map[string]bool{}
-	first, pages := 1, 10
-	if project {
-		pages = min(10, max(1, old.Pages, (len(old.Items)+99)/100))
-		if more && len(old.Items) > 0 {
-			// Extend a project on demand using one search request. Deduplicate
-			// page boundaries when new pull requests were opened meanwhile.
-			first = min(10, pages+1)
-			pages = first
-			f.Items = append(f.Items, old.Items...)
-			for _, p := range old.Items {
-				seen[ref(p)] = true
-			}
-		}
+	n := 1
+	if more {
+		n = min(10, max(old.Pages, (len(old.Items)+99)/100)+1)
 	}
-	for n := first; n <= pages; n++ {
-		var p page
-		path := fmt.Sprintf("/search/issues?q=%s&sort=created&order=desc&per_page=100&page=%d", query, n)
-		if err := g.get(ctx, path, &p); err != nil {
-			if n == first {
-				return f, err
-			}
-			f.Partial = true
-			break
+	var p page
+	path := fmt.Sprintf("/search/issues?q=%s&sort=created&order=desc&per_page=100&page=%d", query, n)
+	if err := g.get(ctx, path, &p); err != nil {
+		return f, err
+	}
+	if p.Partial && old.ID != 0 {
+		return f, errors.New("本次结果不完整，正在显示上次同步的数据")
+	}
+	f.Pages = n
+	f.Total = p.Total
+	for _, raw := range p.Items {
+		repo := strings.TrimPrefix(raw.Repo, "https://api.github.com/repos/")
+		key := fmt.Sprintf("%s#%d", repo, raw.Number)
+		if !raw.public() || !raw.Repository.public() || raw.Number <= 0 || !validPublicRepo(repo) || (project && !strings.EqualFold(repo, f.User.Login)) {
+			continue
 		}
-		if project {
-			f.Pages = n
+		if fallback && !strings.EqualFold(raw.User.Login, login) {
+			continue
 		}
-		f.Total = p.Total
-		f.Partial = f.Partial || p.Partial
-		for _, raw := range p.Items {
-			repo := strings.TrimPrefix(raw.Repo, "https://api.github.com/repos/")
-			key := fmt.Sprintf("%s#%d", repo, raw.Number)
-			if raw.Number <= 0 || !validPublicRepo(repo) || seen[key] || (project && !strings.EqualFold(repo, f.User.Login)) {
-				continue
-			}
-			seen[key] = true
 
-			// Search reports both merged and rejected pull requests as closed.
-			state := raw.State
-			if raw.PR.Merged != "" {
-				state = "merged"
-			}
-			labels := []string{}
-			for _, label := range raw.Labels {
-				labels = append(labels, label.Name)
-			}
-			body := []rune(raw.Body)
-			long := len(body) > 4096
-			if long {
-				f.Documents[key+"@"+raw.Updated] = raw.Body
-				body = append(body[:4096], '…')
-			}
-			author := ""
-			if project {
-				author = raw.User.Login
-				if !validLogin.MatchString(author) && !validBot(author) {
-					author = "ghost"
-				}
-			}
-			f.Items = append(f.Items, pull{Bot: project && (raw.User.Type == "Bot" || validBot(author)), Author: author, Repo: repo, Number: raw.Number, Title: raw.Title, Body: string(body), Long: long, Labels: labels,
-				State: state, Draft: raw.Draft, Comments: raw.Comments, Created: raw.Created, Updated: raw.Updated,
-				Merged: raw.PR.Merged, Closed: raw.Closed})
+		// Search reports both merged and rejected pull requests as closed.
+		state := raw.State
+		if raw.PR.Merged != "" {
+			state = "merged"
 		}
-		if n*100 >= p.Total || len(p.Items) < 100 {
-			break
+		labels := []string{}
+		for _, label := range raw.Labels {
+			labels = append(labels, label.Name)
 		}
+		body := []rune(raw.Body)
+		long := len(body) > 4096
+		if long {
+			f.Documents[key+"@"+raw.Updated] = raw.Body
+			body = append(body[:4096], '…')
+		}
+		author := ""
+		if project {
+			author = raw.User.Login
+			if !validLogin.MatchString(author) && !validBot(author) {
+				author = "ghost"
+			}
+		}
+		f.Items = append(f.Items, pull{Bot: project && (raw.User.Type == "Bot" || validBot(author)), Author: author, Repo: repo, Number: raw.Number, Title: raw.Title, Body: string(body), Long: long, Labels: labels,
+			State: state, Draft: raw.Draft, Comments: raw.Comments, Created: raw.Created, Updated: raw.Updated,
+			Merged: raw.PR.Merged, Closed: raw.Closed})
 	}
-	f.Partial = f.Partial || len(f.Items) != f.Total
+	if fallback {
+		if len(f.Items) == 0 {
+			return f, errQuota
+		}
+		// Refresh the profile as soon as the core bucket is available.
+		_, _ = a.db.Exec("INSERT OR REPLACE INTO profile_times VALUES(?,0)", login)
+	}
+	next := n*100 < p.Total
+	f.mergePage(old, more, next && p.Total >= old.Total)
+	f.HasMore = !p.Partial && f.Pages < 10 && f.Pages*100 < f.Total && len(f.Items) < min(1000, f.Total)
+	f.Partial = p.Partial || len(f.Items) != f.Total
 	sort.SliceStable(f.Items, func(i, j int) bool { return f.Items[i].Updated > f.Items[j].Updated })
 	return f, nil
 }
 
+// A refresh spends one search request, even after visitors loaded several
+// pages. Keep the older tail only when the new first page overlaps it.
+func (f *feed) mergePage(old snapshot, more, retainTail bool) {
+	id := func(p pull) string { return strings.ToLower(ref(p)) }
+	index := make(map[string]int, len(f.Items)+len(old.Items))
+	rows := f.Items
+	f.Items = make([]pull, 0, len(rows)+len(old.Items))
+	add := func(p pull) {
+		k := id(p)
+		if i, ok := index[k]; ok {
+			if p.Updated > f.Items[i].Updated {
+				f.Items[i] = p
+			}
+			return
+		}
+		index[k] = len(f.Items)
+		f.Items = append(f.Items, p)
+	}
+	if more {
+		for _, p := range old.Items {
+			add(p)
+		}
+	}
+	for _, p := range rows {
+		add(p)
+	}
+	if !more && retainTail && old.Pages > 1 && len(rows) > 0 && strings.EqualFold(old.User.Login, f.User.Login) {
+		cutoff := rows[0].Created
+		for _, p := range rows[1:] {
+			cutoff = min(cutoff, p.Created)
+		}
+		overlap := false
+		for _, p := range old.Items {
+			if _, ok := index[id(p)]; ok {
+				overlap = true
+				break
+			}
+		}
+		if overlap {
+			for _, p := range old.Items {
+				if p.Created <= cutoff {
+					add(p)
+				}
+			}
+			f.Pages = old.Pages
+		}
+	}
+	if len(f.Items) > 1000 {
+		sort.SliceStable(f.Items, func(i, j int) bool { return f.Items[i].Created > f.Items[j].Created })
+		f.Items = f.Items[:1000]
+	}
+}
+
 func (g github) diff(ctx context.Context, p pull) (changes, error) {
-	if g.reserve != nil && g.reserve.Load() > time.Now().Unix() {
+	if g.detailRetry() > time.Now().Unix() {
 		return changes{}, errQuota
 	}
 	var data struct {
 		changes
 		Updated string `json:"updated_at"`
-		Base    struct{ Repo struct{ Private bool } }
+		Base    struct{ Repo githubVisibility }
 	}
 	path := fmt.Sprintf("/repos/%s/pulls/%d", p.Repo, p.Number)
 	if err := g.get(ctx, path, &data); err != nil {
@@ -285,7 +346,7 @@ func (g github) diff(ctx context.Context, p pull) (changes, error) {
 	}
 
 	// A cached search result may predate the current contents of the PR.
-	if data.Base.Repo.Private || data.Updated != p.Updated {
+	if !data.Base.Repo.public() || data.Updated != p.Updated {
 		return changes{}, errors.New("版本已变化")
 	}
 	// The PR endpoint reports inline comments, not the number of submitted reviews.

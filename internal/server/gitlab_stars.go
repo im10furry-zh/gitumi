@@ -56,8 +56,11 @@ func (c retainedStars) points(created string, days int) []point {
 }
 
 func (a *app) retainedHistory(ctx context.Context, result *starResult, days int, now time.Time) bool {
-	a.starMu.Lock()
-	defer a.starMu.Unlock()
+	release, err := a.requests.acquire(ctx, "history:"+result.Repo)
+	if err != nil {
+		return false
+	}
+	defer release()
 	var c retainedStars
 	var raw []byte
 	if a.db.QueryRow("SELECT body FROM star_history WHERE repo=?", result.Repo).Scan(&raw) == nil {

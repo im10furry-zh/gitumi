@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -41,18 +43,14 @@ func (a *app) rss(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "仓库名称无效")
 		return
 	}
-	a.syncMu.Lock()
-	defer a.syncMu.Unlock()
-	snap, err := a.db.read(login, 0)
-	at, _ := time.Parse(time.RFC3339, snap.At)
-	if err != nil || time.Since(at) > 15*time.Minute {
-		f, e := a.fetch(r.Context(), login, snap, false)
-		if e == nil && (!f.Partial || len(f.Items) >= len(snap.Items)) {
-			if a.db.save(login, f, time.Now()) == nil {
-				snap.feed = f
-				err = nil
-			}
-		}
+	if r.URL.Query().Get("type") == "issues" {
+		a.issueRSS(w, r, login, repo)
+		return
+	}
+	snap, _, err := a.snapshotFor(r.Context(), login, 0, 15*time.Minute, 0)
+	if err == errQuota {
+		limited(w, a.retryTime())
+		return
 	}
 	if err != nil {
 		fail(w, 502, "暂时无法生成 RSS")
@@ -77,8 +75,42 @@ func (a *app) rss(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	writeRSS(w, out, false)
+}
+
+func (a *app) issueRSS(w http.ResponseWriter, r *http.Request, login, repo string) {
+	page, ok := a.issueData(w, r, issueQuery{subject: login, page: 1})
+	if !ok {
+		return
+	}
+	sort.SliceStable(page.Items, func(i, j int) bool { return newer(page.Items[i].Updated, page.Items[j].Updated) })
+	title := login + " · Issues"
+	if repo != "" {
+		title += " · " + repo
+	}
+	out := channel{Version: "2.0", Title: title, Description: title, Link: a.webBase() + "/" + login}
+	for _, item := range page.Items {
+		if repo != "" && !strings.EqualFold(item.Repo, repo) {
+			continue
+		}
+		link := a.issueURL(item)
+		at, _ := time.Parse(time.RFC3339, item.Updated)
+		subject := fmt.Sprintf("[%s] %s #%d · %s · @%s", item.State, item.Repo, item.Number, item.Title, item.Author)
+		out.Items = append(out.Items, rssItem{subject, link, link, at.UTC().Format(time.RFC1123Z), html.EscapeString(item.Body)})
+		if len(out.Items) == 50 {
+			break
+		}
+	}
+	writeRSS(w, out, page.Warning != "")
+}
+
+func writeRSS(w http.ResponseWriter, out channel, stale bool) {
 	w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-	w.Header().Set("Cache-Control", "public, max-age=300")
+	if stale {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(out)
 }
@@ -88,18 +120,21 @@ type point struct {
 	Count int    `json:"count"`
 	Added *int   `json:"added,omitempty"`
 }
-type repositoryInfo struct {
-	Created  string `json:"created_at,omitempty"`
+type repositoryParent struct {
 	FullName string `json:"full_name"`
-	Fork     *bool  `json:"fork"`
-	Parent   *struct {
-		FullName string `json:"full_name"`
-	} `json:"parent,omitempty"`
-	Count       int    `json:"stargazers_count"`
-	Language    string `json:"language"`
-	Description string `json:"description"`
-	Forks       int    `json:"forks_count"`
-	Private     bool   `json:"private"`
+	githubVisibility
+}
+
+type repositoryInfo struct {
+	Created     string            `json:"created_at,omitempty"`
+	FullName    string            `json:"full_name"`
+	Fork        *bool             `json:"fork"`
+	Parent      *repositoryParent `json:"parent,omitempty"`
+	Count       int               `json:"stargazers_count"`
+	Language    string            `json:"language"`
+	Description string            `json:"description"`
+	Forks       int               `json:"forks_count"`
+	githubVisibility
 }
 
 type starResult struct {
@@ -117,6 +152,13 @@ type starResult struct {
 	Info      *repositoryInfo  `json:"info,omitempty"`
 	Languages map[string]int64 `json:"languages,omitempty"`
 	Kind      string           `json:"kind"`
+}
+
+func (result *starResult) send(w http.ResponseWriter) {
+	if !result.More && !result.Partial && result.Warning == "" {
+		w.Header().Set("Cache-Control", "private, max-age=120")
+	}
+	reply(w, 200, result)
 }
 
 func (a *app) stars(w http.ResponseWriter, r *http.Request) {
@@ -138,58 +180,43 @@ func (a *app) stars(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	result := starResult{Repo: repo, Points: []point{}}
 	_ = a.db.QueryRow("SELECT at,count FROM stars WHERE repo=? ORDER BY at DESC LIMIT 1", repo).Scan(&result.Checked, &result.Total)
-	var info, langs []byte
-	if a.db.QueryRow("SELECT body FROM repo_info WHERE repo=?", repo).Scan(&info) == nil {
-		_ = json.Unmarshal(info, &result.Info)
+	gh := a.gh
+	if !matched {
+		gh = a.gh.public()
 	}
+	history := r.URL.Query().Get("history") == "1" || r.URL.Query().Get("sample") == "1"
+	info, checked, err := a.repository(r.Context(), gh, repo, r.URL.Query().Has("source"), history)
+	if err == errProject {
+		fail(w, 404, err.Error())
+		return
+	}
+	if err != nil && checked == 0 && result.Checked == 0 {
+		if err == errQuota {
+			limited(w, gh.pause("/repos/"))
+			return
+		}
+		fail(w, 502, "GitHub 暂时无法提供 Star 数据")
+		return
+	}
+	if checked != 0 {
+		result.Info = &info
+		result.Checked, result.Total = checked, info.Count
+	}
+	if err != nil {
+		result.Warning = "当前显示缓存数据"
+	}
+	var langs []byte
 	if a.db.QueryRow("SELECT body FROM repo_languages WHERE repo=?", repo).Scan(&langs) == nil {
 		_ = json.Unmarshal(langs, &result.Languages)
 	}
-	detail := result.Info == nil || result.Info.Fork == nil || (*result.Info.Fork && result.Info.Parent == nil && r.URL.Query().Has("source"))
-	if result.Info != nil && result.Info.Created == "" && r.URL.Query().Get("history") == "1" {
-		detail = true
-	}
-	if now.Unix()-result.Checked > 3600 || detail {
-		var meta repositoryInfo
-		gh := a.gh
-		if !matched {
-			gh.token = ""
-		}
-		err := gh.get(r.Context(), "/repos/"+repo, &meta)
-		if meta.Private || err == errMissing {
-			fail(w, 404, "找不到公开仓库")
-			return
-		}
-		if err == nil && !meta.Private {
-			result.Info = &meta
-			info, _ = json.Marshal(meta)
-			_, _ = a.db.Exec("INSERT OR REPLACE INTO repo_info VALUES(?,?)", repo, info)
-			result.Total = meta.Count
-			result.Checked = now.Unix()
-			_, err = a.db.Exec("INSERT OR REPLACE INTO stars VALUES(?,?,?,?)", repo, now.Format(time.DateOnly), result.Checked, result.Total)
-			if err != nil {
-				fail(w, 500, "保存 Star 数据失败")
-				return
-			}
-		} else if result.Checked == 0 {
-			fail(w, 502, "GitHub 暂时无法提供 Star 数据")
-			return
-		} else {
-			result.Warning = "当前显示缓存数据"
-		}
-	}
 	result.Kind = repositoryKind(login, repo, result.Info)
-	if r.URL.Query().Get("history") == "1" || r.URL.Query().Get("sample") == "1" {
+	if history {
 		days, e := strconv.Atoi(r.URL.Query().Get("days"))
-		if e != nil || days < 0 {
+		if e != nil || days < 0 || days > 36500 {
 			days = 90
 		}
-		gh := a.gh
-		if !matched {
-			gh.token = ""
-		}
 		if a.starHistory(r.Context(), gh, &result, days, now) {
-			reply(w, 200, result)
+			result.send(w)
 			return
 		}
 		result.Warning = "历史接口暂不可用，显示本地记录"
@@ -207,5 +234,5 @@ func (a *app) stars(w http.ResponseWriter, r *http.Request) {
 			result.Points = append(result.Points, x)
 		}
 	}
-	reply(w, 200, result)
+	result.send(w)
 }

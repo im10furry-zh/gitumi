@@ -1,0 +1,52 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+@font-face {
+    font-family: "Noto UI SC";
+    src: url("./fonts/NotoSansSC-UI.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Noto UI TC";
+    src: url("./fonts/NotoSansTC-UI.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Noto UI JP";
+    src: url("./fonts/NotoSansJP-UI.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+}
+
+.app {
+    --regional: "Noto UI SC";
+    font-family: "Inter Variable", var(--regional), "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-optical-sizing: auto;
+}
+.app:lang(zh-TW) {
+    --regional: "Noto UI TC";
+}
+.app:lang(ja) {
+    --regional: "Noto UI JP";
+}
+.app:lang(en) {
+    --regional: "Arial";
+}
+.metrics b,
+.tabs button span,
+.diff,
+.series-row > div > span {
+    font-variant-numeric: tabular-nums;
+}
+.app :is(nav, .tabs, .modes, .controls, button) {
+    font-optical-sizing: auto;
+}
+.app:not(:lang(en)) :is(.tabs button, nav button, .control, .badge) {
+    font-weight: 520;
+}

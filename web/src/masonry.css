@@ -1,0 +1,158 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.grid .story {
+    min-width: 0;
+    container-type: inline-size;
+}
+.grid article:not(.preview-card) .story {
+    margin-top: 11px;
+}
+.grid .story p {
+    margin: 0;
+    line-height: 1.6;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+}
+.grid .story p + p {
+    margin-top: 10px;
+}
+.grid .story code {
+    font:
+        0.92em/1.45 Consolas,
+        "SFMono-Regular",
+        monospace;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 0.05em 0.26em;
+    color: var(--txt);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+.grid .story-table {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-top: 14px;
+}
+.grid .story-table:first-child {
+    margin-top: 0;
+}
+.grid .story-table table {
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(10px, 2.7cqw, 12px);
+    border-collapse: collapse;
+    line-height: 1.45;
+    width: 100%;
+    color: var(--sub);
+}
+.story-table tr + tr,
+.story-table tbody tr:first-child {
+    border-top: 1px solid var(--line);
+}
+.story-table th,
+.story-table td {
+    text-align: right;
+    font-weight: 450;
+    padding: 6px 5px;
+    max-width: 25cqw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.story-table th {
+    color: var(--txt);
+    background: var(--soft);
+    font-weight: 550;
+}
+.story-table :is(td, th):first-child {
+    text-align: left;
+    padding-left: 9px;
+    max-width: 31cqw;
+}
+.story-table :is(td, th):last-child {
+    padding-right: 9px;
+}
+@container (max-width:385px) {
+    .story-table tr:has(> :nth-child(5)) > :nth-child(2) {
+        display: none;
+    }
+}
+@container (max-width:310px) {
+    .story-table tr:has(> :nth-child(5)) > :nth-child(5) {
+        display: none;
+    }
+}
+/* Keep the header and the content on the same edges at every zoom level. */
+@media (min-width: 730px) {
+    .wrap {
+        width: min(94%, 2640px);
+    }
+}
+@media (min-width: 1500px) {
+    .profile {
+        --height: clamp(228px, 14.4vw, 300px);
+        height: var(--height);
+    }
+    .profile > canvas {
+        width: min(68%, calc(var(--height) * 4));
+        mask-image: linear-gradient(to right, transparent 0%, black 46%);
+    }
+    .profile::before {
+        background: linear-gradient(
+            to right,
+            var(--banner) 26%,
+            color-mix(in srgb, var(--banner) 69%, transparent) 46%,
+            transparent 72%
+        );
+    }
+    .profile .metrics > div {
+        padding-inline: clamp(24px, 2.1vw, 54px);
+    }
+    .profile .metrics > div:first-child {
+        padding-left: 0;
+    }
+    .studio-frame {
+        max-width: 1300px;
+    }
+    .stats .line svg {
+        max-height: 300px;
+    }
+}
+.waterfall.grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+}
+.grid .preview-card {
+    container-type: inline-size;
+}
+@container (max-width:345px) {
+    .preview-meta {
+        padding: 13px 15px;
+    }
+    .preview-meta p {
+        font-size: 13px;
+    }
+    .preview-meta .card-details {
+        font-size: 11px;
+        gap: 8px;
+        margin-top: 12px;
+        padding-top: 11px;
+    }
+}
+@media (max-width: 850px) {
+    .waterfall.grid {
+        gap: 12px;
+    }
+}
+@media (min-width: 1800px) {
+    .timeline {
+        max-width: none;
+    }
+}

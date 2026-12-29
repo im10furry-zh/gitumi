@@ -1,0 +1,226 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.readme {
+    margin: 22px 0 25px;
+    line-height: 1.75;
+    color: var(--sub);
+}
+.md-head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    margin-bottom: 16px;
+}
+.md-head button {
+    padding: 7px 2px;
+    color: var(--muted);
+}
+.md-head button[aria-pressed="true"] {
+    color: var(--txt);
+    border-bottom: 2px solid var(--accent);
+}
+.md-head button:last-child {
+    margin-left: auto;
+    font-size: 12px;
+}
+.md-head button:hover {
+    color: var(--accent);
+}
+.markdown {
+    overflow-wrap: anywhere;
+    line-height: 1.72;
+}
+.markdown p,
+.markdown ol,
+.markdown ul,
+.markdown blockquote,
+.markdown .md-table,
+.markdown .code-block {
+    margin: 0 0 14px;
+}
+.markdown ol,
+.markdown ul {
+    padding-left: 22px;
+}
+.markdown li > ol,
+.markdown li > ul {
+    margin: 2px 0;
+}
+.markdown li + li {
+    margin-top: 4px;
+}
+.markdown li.task-list-item {
+    list-style: none;
+    margin-left: -20px;
+}
+.markdown input[type="checkbox"] {
+    margin-right: 5px;
+    accent-color: var(--accent);
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+    color: var(--txt);
+    margin: 18px 0 9px;
+    font-weight: 650;
+    font-size: 16px;
+    line-height: 1.5;
+    letter-spacing: normal;
+}
+.markdown h1 {
+    font-size: 21px;
+}
+.markdown h2 {
+    font-size: 18px;
+}
+.markdown h1 a,
+.markdown a {
+    color: var(--accent);
+    display: inline;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.markdown a svg {
+    display: inline;
+}
+.markdown strong {
+    color: var(--txt);
+}
+.markdown blockquote {
+    border-left: 3px solid var(--accent);
+    padding: 3px 14px;
+    background: var(--soft);
+}
+.markdown blockquote p:last-child {
+    margin: 4px 0;
+}
+.markdown code,
+.md-raw {
+    font-family: Consolas, "SFMono-Regular", monospace;
+    font-size: 13px;
+}
+.markdown :not(pre) > code {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    color: var(--txt);
+    border-radius: 5px;
+    padding: 1px 5px;
+}
+.code-block {
+    position: relative;
+    max-width: 100%;
+}
+.code-block button {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    padding: 6px;
+    border-radius: 6px;
+}
+.markdown pre,
+.md-raw {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    margin: 0;
+    padding: 13px 40px 13px 14px;
+    border-radius: 9px;
+    overflow: auto;
+    line-height: 1.6;
+}
+.md-raw {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-right: 14px;
+}
+.markdown hr {
+    height: 1px;
+    border: 0;
+    background: var(--line);
+}
+.md-table {
+    overflow: auto;
+}
+.markdown table {
+    border-collapse: collapse;
+    font-size: 13px;
+    min-width: 100%;
+}
+.markdown th {
+    color: var(--txt);
+    background: var(--soft);
+}
+.markdown td,
+.markdown th {
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    white-space: nowrap;
+}
+.markdown img {
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    margin: 12px auto;
+    border-radius: 7px;
+}
+.markdown .md-image-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    vertical-align: middle;
+}
+.markdown details {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    margin: 12px 0;
+}
+.markdown summary {
+    cursor: pointer;
+    color: var(--txt);
+    font-weight: 550;
+}
+.markdown details[open] summary {
+    margin-bottom: 10px;
+}
+.md-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+}
+.md-images {
+    font-size: 12px;
+}
+.md-head .md-images[aria-pressed="true"] {
+    color: var(--accent);
+}
+.markdown p[align="center"] {
+    line-height: 1.55;
+}
+.markdown p[align="center"] br + br {
+    display: none;
+}
+.markdown p[align="center"] img {
+    max-height: 210px;
+    margin: 4px auto;
+}
+@media (max-width: 540px) {
+    .md-images span {
+        display: none;
+    }
+    .md-head {
+        gap: 10px;
+    }
+}

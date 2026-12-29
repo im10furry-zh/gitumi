@@ -1,0 +1,493 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.studio-title,
+.studio-title p,
+.studio-appearance,
+.chart-swatches,
+.time-picks,
+.series-row,
+.repo-editor form,
+.series-row > div > span {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.studio-title {
+    justify-content: space-between;
+    margin: 9px 0 25px;
+    flex-wrap: wrap;
+}
+.studio-title h1 {
+    font-size: 29px;
+    font-weight: 690;
+}
+.studio-title p {
+    color: var(--muted);
+    gap: 9px;
+    margin-top: 8px;
+    font-size: 13px;
+}
+.studio-title .share-tools button {
+    height: 39px;
+    font-size: 13px;
+    padding: 0 14px;
+}
+.studio-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(284px, 24vw, 342px);
+    gap: 20px;
+    align-items: start;
+}
+.studio-grid .panel {
+    border-radius: 16px;
+    margin: 0;
+    padding: 22px;
+}
+.studio-drawing > .chart-kinds {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    background: var(--bg);
+    border-radius: 11px;
+}
+.chart-kinds button {
+    justify-content: center;
+    gap: 7px;
+    line-height: 1;
+    height: 37px;
+    font-size: 13px;
+    font-weight: 540;
+    border-radius: 8px;
+    color: var(--sub);
+    white-space: nowrap;
+}
+.chart-kinds button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--tint);
+}
+.chart-kinds button:hover {
+    color: var(--accent);
+}
+.time-picks {
+    margin-top: 16px;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.time-picks label {
+    font-size: 13px;
+    color: var(--sub);
+    margin-right: auto;
+    white-space: nowrap;
+}
+.time-picks select {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--sub);
+    padding: 7px;
+    font: inherit;
+    font-size: 13px;
+    min-width: 0;
+    max-width: 70%;
+}
+.studio-frame {
+    margin: 19px auto 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--bg);
+}
+.studio-frame .fade-now > .empty {
+    aspect-ratio: 1200/680;
+    justify-content: center;
+    padding: 30px;
+}
+.star-art {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.studio-appearance {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    color: var(--muted);
+}
+.chart-swatches {
+    gap: 4px;
+}
+.chart-swatches button {
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 5px 9px;
+    color: var(--muted);
+    font-size: 13px;
+    gap: 7px;
+    white-space: nowrap;
+}
+.chart-swatches i {
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid var(--muted);
+}
+.chart-swatches button[aria-pressed="true"] {
+    background: var(--soft);
+    border-color: var(--line);
+    color: var(--txt);
+}
+.chart-swatches button:hover {
+    color: var(--txt);
+}
+.save-history {
+    float: right;
+    color: var(--accent);
+    font-size: 12px;
+    padding: 2px 6px;
+    margin-left: 10px;
+    gap: 4px;
+}
+.repo-editor h3 {
+    margin: 2px 0 18px;
+    font-size: 16px;
+}
+.repo-editor h3 > span {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.75;
+    color: var(--sub);
+    background: var(--soft);
+    border-radius: 5px;
+    padding: 0 7px;
+}
+.repo-editor h3 button {
+    margin-left: auto;
+    color: var(--muted);
+}
+.repo-editor form {
+    gap: 7px;
+    margin-bottom: 12px;
+}
+.repo-editor input {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 13px;
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+}
+.repo-editor input:focus {
+    border-color: var(--accent);
+}
+.repo-editor .primary {
+    padding: 0 9px;
+}
+.repo-editor .closed {
+    color: var(--red);
+}
+.series-row {
+    padding: 15px 0;
+    gap: 11px;
+}
+.series-row:last-child {
+    padding-bottom: 2px;
+}
+.series-row + .series-row {
+    border-top: 1px solid var(--line);
+}
+.series-row > i {
+    display: block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+    align-self: flex-start;
+    margin-top: 5px;
+}
+.series-row > div {
+    min-width: 0;
+}
+.series-row a {
+    font-size: 13px;
+    font-weight: 590;
+    min-width: 0;
+    gap: 6px;
+}
+.series-row a span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.series-row a svg {
+    color: var(--muted);
+}
+.series-row > div > span {
+    gap: 5px;
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--sub);
+    line-height: 1.6;
+}
+.series-row small {
+    font-size: 11px;
+    padding: 0;
+    color: var(--muted);
+    margin-left: 3px;
+}
+.series-row > button {
+    margin-left: auto;
+    padding: 5px;
+    flex-shrink: 0;
+    color: var(--muted);
+    border-radius: 6px;
+}
+.series-row > button:disabled {
+    visibility: hidden;
+}
+.series-row > button:hover,
+.repo-editor h3 button:hover {
+    color: var(--txt);
+    background: var(--soft);
+}
+.series-row.primary-repo a {
+    color: var(--accent);
+}
+.repo-retry {
+    font-size: 11px;
+    color: var(--red);
+    margin-top: 5px;
+    text-align: left;
+}
+.suggested {
+    margin: 17px 0 0;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+}
+.suggested button {
+    font-size: 12px;
+    color: var(--sub);
+    min-width: 0;
+    width: 100%;
+    padding: 7px 4px;
+    gap: 8px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.suggested button svg {
+    margin-left: auto;
+}
+.suggested button:hover {
+    color: var(--accent);
+}
+.suggested img {
+    height: 19px;
+    width: 19px;
+    border-radius: 50%;
+}
+@media (max-width: 1180px) {
+    .studio-grid .panel {
+        padding: 16px;
+    }
+    .studio-grid {
+        gap: 14px;
+    }
+    .chart-kinds button {
+        font-size: 12px;
+        gap: 5px;
+    }
+}
+@media (max-width: 1100px) {
+    .chart-kinds button {
+        flex-direction: column;
+        height: 52px;
+        gap: 6px;
+    }
+}
+@media (max-width: 932px) {
+    .studio-grid {
+        display: flex;
+        flex-direction: column;
+    }
+    .studio-grid .panel {
+        width: 100%;
+    }
+    .studio-title .share-tools button {
+        padding: 0 8px;
+    }
+    .repo-series {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0 18px;
+    }
+    .series-row:nth-child(2) {
+        border: 0;
+    }
+    .series-row:last-child {
+        padding-bottom: 15px;
+    }
+}
+@media (max-width: 630px) {
+    .studio-title {
+        margin: 2px 0 14px;
+        gap: 13px;
+    }
+    .studio-title h1 {
+        font-size: 22px;
+    }
+    .studio-title p {
+        margin: 0;
+        font-size: 12px;
+    }
+    .studio-title > div:first-child {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 7px;
+        flex-wrap: wrap;
+    }
+    .studio-title .share-tools {
+        width: 100%;
+        justify-content: space-between;
+    }
+    .studio-title .share-tools button {
+        height: 35px;
+        font-size: 12px;
+        padding: 0 7px;
+        flex-grow: 1;
+        justify-content: center;
+    }
+    .studio-drawing.panel {
+        padding: 10px;
+    }
+    .studio-frame {
+        margin: 10px 0;
+        border-radius: 8px;
+    }
+    .chart-kinds button {
+        font-size: 11px;
+        height: 46px;
+    }
+    .studio-drawing > .chart-kinds {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .chart-kinds button {
+        height: 31px;
+        flex-direction: row;
+        font-size: 12px;
+        gap: 5px;
+    }
+    .chart-kinds button svg {
+        width: 14px;
+    }
+    .chart-swatches button {
+        padding: 4px 6px;
+        font-size: 12px;
+        gap: 5px;
+    }
+    .studio-appearance {
+        gap: 4px;
+    }
+    .studio-appearance small {
+        font-size: 11px;
+        padding: 4px;
+    }
+    .repo-series {
+        display: block;
+    }
+    .series-row + .series-row {
+        border-top: 1px solid var(--line);
+    }
+    .series-row:last-child {
+        padding-bottom: 3px;
+    }
+}
+.source-bar,
+.sources {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.source-bar {
+    justify-content: space-between;
+    margin: 0 0 16px;
+}
+.sources button {
+    border-radius: 8px;
+    white-space: nowrap;
+    gap: 7px;
+    padding: 8px 11px;
+    color: var(--sub);
+    font-weight: 550;
+    font-size: 13px;
+}
+.sources button:hover {
+    background: var(--panel);
+}
+.sources button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--tint);
+}
+.sources b {
+    font-size: 11px;
+    line-height: 1.75;
+    padding: 0 6px;
+    background: var(--soft);
+    border-radius: 5px;
+    font-weight: 600;
+}
+.series-row > div > span {
+    flex-wrap: wrap;
+}
+.series-row .kind-label {
+    background: var(--soft);
+    padding: 0 5px;
+    color: var(--sub);
+    border-radius: 4px;
+}
+.fork-parent {
+    margin-top: 5px;
+    font-size: 11px;
+    text-align: left;
+    color: var(--accent);
+    gap: 4px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.fork-parent:hover span {
+    text-decoration: underline;
+}
+@media (max-width: 1020px) {
+    .source-bar {
+        display: block;
+    }
+}
+@media (max-width: 630px) {
+    .sources {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+    }
+    .sources button {
+        font-size: 12px;
+        gap: 5px;
+        padding: 6px;
+    }
+    .sources button svg {
+        width: 14px;
+    }
+    .sources b {
+        margin-left: auto;
+    }
+    .studio-title p {
+        font-size: 11px;
+    }
+}

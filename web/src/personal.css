@@ -1,0 +1,257 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.app[data-custom] {
+    isolation: isolate;
+    --tint: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.custom-image {
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--bg);
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+}
+.custom-image img {
+    object-fit: cover;
+    position: absolute;
+    max-width: none;
+}
+.custom-image.wallpaper {
+    position: fixed;
+    z-index: -1;
+}
+.custom-image.cover {
+    z-index: -2;
+    background: var(--banner);
+}
+.app[data-custom] :is(article, .panel, .event-content, .profile, .studio-frame, article h3 a::after) {
+    border-radius: var(--custom-radius);
+}
+.app[data-custom] :is(.preview-meta p, article p, .markdown) {
+    font-size: var(--custom-size);
+}
+.app[data-custom] .waterfall {
+    gap: var(--custom-gap);
+}
+.app[data-custom] .waterfall [data-item-index] {
+    padding-bottom: var(--custom-gap);
+}
+.app[data-custom] .waterfall.list [data-item-index] {
+    padding-bottom: calc(var(--custom-gap) * 0.65);
+}
+.app[data-custom] .waterfall:not(.grid) .preview-card {
+    border: 1px solid var(--line);
+}
+.app[data-custom]:has(> .wallpaper) .controls {
+    background: color-mix(in srgb, var(--bar) 88%, transparent);
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--custom-radius);
+}
+.app[data-custom]:has(> .wallpaper) .filters {
+    min-width: 0;
+}
+.app[data-custom]:has(> .wallpaper) .search {
+    flex-shrink: 1;
+    min-width: 0;
+}
+.app[data-custom]:has(> .wallpaper) .studio-title,
+.app[data-custom]:has(> .wallpaper) .source-bar,
+.app[data-custom]:has(> .wallpaper) .event-controls,
+.app[data-custom]:has(> .wallpaper) .event-day {
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    padding: 11px 15px;
+    border-radius: var(--custom-radius);
+}
+.profile.custom-cover::before {
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--banner) 96%, transparent),
+        color-mix(in srgb, var(--banner) 84%, transparent) 39%,
+        color-mix(in srgb, var(--banner) 62%, transparent) 56%,
+        transparent 86%
+    );
+}
+.edit-cover {
+    position: absolute;
+    top: 15px;
+    right: 16px;
+    background: #0615218c;
+    color: white;
+    border: 1px solid #fff3;
+    border-radius: 9px;
+    width: 33px;
+    height: 33px;
+    display: grid;
+    place-items: center;
+    opacity: 0.72;
+    transition:
+        opacity 0.2s ease,
+        background 0.2s ease;
+}
+.edit-cover:hover,
+.edit-cover:focus-visible {
+    color: #fff;
+    background: #071520df;
+    opacity: 1;
+}
+.tools .looks .menu {
+    width: 318px;
+    max-width: calc(100vw - 28px);
+    padding: 10px;
+}
+.tools .looks .swatches {
+    padding: 0 6px;
+    gap: 6px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.tools .looks .swatches canvas {
+    width: 100%;
+    height: 43px;
+}
+.tools .looks .swatches button {
+    font-size: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.tools .looks .customize-button {
+    justify-content: flex-start;
+    background: var(--tint);
+    color: var(--accent);
+    padding: 11px 12px;
+    width: 100%;
+    font-weight: 550;
+    margin-bottom: 5px;
+}
+.tools .customize-button > svg:last-child {
+    margin-left: auto;
+}
+.my-designs {
+    margin-top: 8px;
+    max-height: 168px;
+    overflow: auto;
+}
+.saved-line,
+.saved-choice {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.saved-line button {
+    font-size: 12px;
+    padding: 8px;
+}
+.saved-line span {
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.saved-line > span {
+    margin-right: auto;
+}
+.saved-choice {
+    flex: 1;
+}
+.saved-choice i {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+    border-radius: 50%;
+}
+.saved-choice svg {
+    margin-left: auto;
+}
+.saved-choice[aria-pressed="true"] {
+    color: var(--accent);
+}
+.trend-metric {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    background: var(--bg);
+    padding: 3px;
+    border-radius: 8px;
+    margin-right: auto;
+}
+.trend-metric button {
+    justify-content: center;
+    white-space: nowrap;
+    padding: 6px 12px;
+    font-size: 12px;
+    border-radius: 6px;
+    color: var(--sub);
+}
+.trend-metric button[aria-pressed="true"] {
+    background: var(--tint);
+    color: var(--accent);
+}
+.retry-history {
+    color: var(--accent);
+    display: inline-flex;
+    font-size: 12px;
+    margin-right: 8px;
+}
+.studio-note > span {
+    line-height: 1.75;
+}
+@media (max-width: 1100px) {
+    .profile.custom-cover::before {
+        background: linear-gradient(
+            90deg,
+            var(--banner) 4%,
+            color-mix(in srgb, var(--banner) 80%, transparent) 51%,
+            transparent 92%
+        );
+    }
+    .app[data-custom]:has(> .wallpaper) .controls {
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 729px) {
+    .profile.custom-cover::before {
+        background:
+            linear-gradient(90deg, color-mix(in srgb, var(--banner) 96%, transparent), transparent 90%),
+            linear-gradient(
+                0deg,
+                var(--banner),
+                color-mix(in srgb, var(--banner) 81%, transparent) 32%,
+                transparent 75%
+            );
+    }
+    .edit-cover {
+        width: 28px;
+        height: 28px;
+        top: 10px;
+        right: 10px;
+    }
+    .time-picks:has(.trend-metric) {
+        flex-wrap: wrap;
+    }
+    .trend-metric {
+        flex: 1 0 100%;
+        width: 100%;
+    }
+    .trend-metric button {
+        flex: 1;
+    }
+}
+@media (max-width: 400px) {
+    .tools .looks .swatches canvas {
+        height: 36px;
+    }
+    .tools .looks .swatches button {
+        font-size: 11px;
+    }
+    .app[data-custom]:has(> .wallpaper) .controls {
+        padding: 6px;
+    }
+}

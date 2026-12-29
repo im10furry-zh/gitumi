@@ -1,0 +1,397 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.impact-head,
+.impact-groups,
+.impact-metrics,
+.impact-detail-head,
+.impact-name,
+.impact-actions,
+.impact-counts,
+.impact-track,
+.sheet-head,
+.identity h1 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.impact-head {
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+.impact .impact-head h3 {
+    margin: 0;
+}
+.impact-head > b {
+    font-weight: 620;
+    font-size: 15px;
+    white-space: nowrap;
+}
+.impact-groups {
+    gap: 3px;
+    padding: 3px;
+    background: var(--bg);
+    border-radius: 8px;
+    max-width: 100%;
+}
+.impact-groups button,
+.sync-filter button {
+    padding: 6px 11px;
+    font-size: 13px;
+    border-radius: 6px;
+    color: var(--sub);
+    font-weight: 550;
+}
+.impact-groups button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--tint);
+}
+.impact-ranking {
+    max-height: 300px;
+    overflow: auto;
+    scrollbar-width: thin;
+}
+.impact-ranking button {
+    width: 100%;
+    display: block;
+    padding: 9px 10px 8px;
+    border-radius: 9px;
+    color: var(--txt);
+    text-align: left;
+}
+.impact-ranking button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+.impact-ranking button:hover {
+    background: var(--hover);
+}
+.impact-name {
+    gap: 7px;
+    min-width: 0;
+    font-size: 13px;
+}
+.impact-name img,
+.impact-name .fallback {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+}
+.impact-name span,
+.account .option > span {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font-weight: 510;
+}
+.impact-name b {
+    margin-left: auto;
+    font-weight: 650;
+    font-size: 13px;
+    white-space: nowrap;
+}
+.impact-name svg {
+    color: var(--muted);
+}
+.impact-counts {
+    font-size: 11px;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.impact-counts span {
+    white-space: nowrap;
+}
+.impact-track {
+    gap: 0;
+    overflow: hidden;
+    border-radius: 5px;
+    height: 5px;
+    background: var(--soft);
+    margin: 7px 0 6px;
+}
+.impact-track i {
+    height: 100%;
+    background: currentColor;
+}
+.impact-actions {
+    justify-content: flex-end;
+    margin-top: 12px;
+    gap: 20px;
+}
+.impact-actions button,
+.readme-button {
+    color: var(--sub);
+    font-size: 12px;
+    gap: 6px;
+}
+.impact-actions button:hover,
+.readme-button:hover {
+    color: var(--accent);
+}
+.impact-details,
+.contribution-detail {
+    grid-column: 1/-1;
+}
+.impact-detail-head {
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.impact-detail-head > a:first-of-type {
+    overflow-wrap: anywhere;
+    font-weight: 650;
+    font-size: 18px;
+}
+.impact-detail-head img,
+.impact-detail-head .fallback {
+    width: 29px;
+    height: 29px;
+    border-radius: 50%;
+}
+.impact-detail-head .control {
+    margin-left: auto;
+    height: 31px;
+}
+.readme-button {
+    font-size: 11px;
+    border: 1px solid color-mix(in srgb, var(--sub) 28%, transparent);
+    padding: 4px 8px;
+    border-radius: 7px;
+    font-weight: 540;
+    flex-shrink: 0;
+    letter-spacing: normal;
+}
+.impact-metrics {
+    font-size: 13px;
+    color: var(--sub);
+    margin: 19px 0 15px;
+    flex-wrap: wrap;
+    gap: 12px 30px;
+}
+.impact-metrics b {
+    color: var(--txt);
+    font-weight: 600;
+    margin-left: 4px;
+}
+.impact-items button {
+    width: 100%;
+    padding: 12px 0;
+    gap: 11px;
+    border-top: 1px solid var(--line);
+    font-size: 14px;
+    text-align: left;
+}
+.impact-items em,
+.impact-items time {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.impact-items span {
+    min-width: 0;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.info-sheet {
+    width: min(810px, 94vw);
+    padding: 0;
+}
+.sheet-content {
+    padding: 22px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.sheet-head {
+    justify-content: space-between;
+    margin-bottom: 18px;
+    font-size: 17px;
+}
+.sheet-url {
+    color: var(--accent);
+    font-size: 13px;
+    margin: 6px 0 14px;
+}
+.sheet-empty {
+    margin: 20px 0;
+    color: var(--sub);
+}
+.report-frame {
+    margin: 15px 0;
+    border-radius: 11px;
+    overflow: hidden;
+}
+.report-frame svg {
+    width: 100%;
+    height: auto;
+}
+.sheet-content .share-tools {
+    justify-content: flex-end;
+}
+.identity h1 {
+    min-width: 0;
+    gap: 12px;
+}
+.identity h1 > a {
+    min-width: 0;
+}
+.identity h1 .readme-button > svg {
+    margin: 0;
+}
+.app[data-project="yes"] .identity > .avatar,
+.app[data-project="yes"] .avatar img,
+.app[data-project="yes"] .avatar .fallback {
+    border-radius: 17px;
+}
+.account .menu {
+    width: 100%;
+    min-width: 260px;
+    max-height: min(67vh, 480px);
+}
+.account .menu .option {
+    text-align: left;
+}
+.account .menu > .selected-target {
+    color: var(--accent);
+    background: var(--tint);
+}
+.account .menu .option svg:last-child {
+    margin-left: auto;
+}
+.account .source-select {
+    width: 100%;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    border-radius: 7px;
+    font: inherit;
+    color: var(--sub);
+    padding: 7px;
+}
+@media (min-width: 1051px) {
+    .account input {
+        width: 194px;
+    }
+    .stats {
+        grid-template-columns: 1.04fr 1fr;
+    }
+    .stats .chart {
+        height: 235px;
+    }
+}
+@media (min-width: 541px) and (max-width: 730px) {
+    .account .menu {
+        right: auto;
+        left: 0;
+    }
+}
+@media (max-width: 900px) {
+    .impact-groups button {
+        font-size: 12px;
+        padding: 6px 8px;
+    }
+    .impact-counts {
+        gap: 9px;
+    }
+    .impact .impact-head {
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 729px) {
+    .identity h1 {
+        gap: 7px;
+    }
+    .identity h1 .readme-button {
+        padding: 5px;
+        line-height: 1;
+    }
+    .identity .readme-button > span {
+        display: none;
+    }
+    .impact-items time {
+        display: none;
+    }
+    .impact-items span {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .impact-metrics {
+        font-size: 12px;
+        gap: 10px 18px;
+    }
+    .impact-detail-head {
+        gap: 7px;
+    }
+    .impact-detail-head > a:first-of-type {
+        font-size: 15px;
+        max-width: 75%;
+    }
+    .impact-detail-head .control {
+        margin-left: 0;
+        font-size: 11px;
+    }
+    .sheet-content {
+        padding: 13px;
+    }
+    .sheet-head {
+        font-size: 14px;
+    }
+}
+@media (max-width: 540px) {
+    .account .menu {
+        width: 100%;
+        min-width: 0;
+    }
+    .impact-counts {
+        font-size: 10px;
+    }
+    .impact-ranking button {
+        padding-inline: 6px;
+    }
+    .impact-head > b {
+        font-size: 13px;
+    }
+}
+.identity .project-stars {
+    color: var(--txt);
+    font-size: 12px;
+    gap: 6px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+.identity .project-stars svg {
+    margin: 0;
+    color: #e5a538;
+}
+.identity .project-stars:hover {
+    color: var(--accent);
+}
+.identity .readme-button {
+    flex-shrink: 0;
+}
+.criteria.sample-size {
+    padding: 0 3px;
+    color: var(--sub);
+    background: none;
+    justify-content: flex-start;
+    gap: 14px;
+    margin: 17px 0 -7px;
+}
+.criteria.sample-size button {
+    margin-left: 0;
+}
+@media (max-width: 729px) {
+    .identity .project-stars {
+        display: none;
+    }
+    .criteria.sample-size {
+        margin: 12px 0 0;
+    }
+}
+.impact-ranking [data-virtuoso-scroller] {
+    scrollbar-width: thin;
+}
+.impact-ranking .impact-name > .fallback {
+    flex-shrink: 0;
+}

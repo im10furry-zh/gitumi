@@ -1,0 +1,204 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.event-controls,
+.event-day,
+.event-meta,
+.event-diff {
+    display: flex;
+    align-items: center;
+}
+.event-controls {
+    justify-content: space-between;
+    margin-bottom: 16px;
+    gap: 12px;
+}
+.event-controls .control {
+    font-size: 12px;
+    height: 34px;
+}
+.event-day {
+    padding: 10px 0 16px 3px;
+    gap: 9px;
+    color: var(--txt);
+    font-size: 15px;
+    font-weight: 600;
+}
+.event-day svg {
+    color: var(--accent);
+}
+.timeline {
+    max-width: 1130px;
+    margin: 0 auto;
+}
+.event-line {
+    display: grid;
+    grid-template-columns: 65px 34px minmax(0, 1fr);
+    gap: 18px;
+    position: relative;
+    padding: 0 0 14px;
+    align-items: start;
+}
+.event-line::before {
+    content: "";
+    position: absolute;
+    left: 99px;
+    top: 0;
+    bottom: 0;
+    background: var(--line);
+    width: 2px;
+}
+.event-line time {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    padding-top: 24px;
+}
+.event-dot {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    margin-top: 16px;
+    display: grid;
+    place-items: center;
+    position: relative;
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, currentColor 38%, var(--line));
+    box-shadow: 0 0 0 5px var(--bg);
+}
+.event-content {
+    position: relative;
+    background: var(--panel);
+    border-radius: var(--custom-radius, 13px);
+    padding: 17px 58px 18px 22px;
+    border: 1px solid var(--line);
+    transition: border-color 0.2s;
+}
+.event-content:hover {
+    border-color: var(--accent);
+}
+.event-meta {
+    color: var(--muted);
+    font-size: 13px;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.event-meta b {
+    font-weight: 550;
+    margin-right: 6px;
+}
+.event-meta img,
+.event-meta .fallback {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+}
+.event-meta > span {
+    color: var(--sub);
+    overflow-wrap: anywhere;
+}
+.event-meta em {
+    font-size: 12px;
+}
+.event-diff {
+    margin-left: auto;
+    gap: 7px;
+    line-height: 1;
+    font-size: 12px;
+}
+.event-content button {
+    display: block;
+    font-size: calc(var(--custom-size, 14px) + 2px);
+    font-weight: 590;
+    text-align: left;
+    overflow-wrap: anywhere;
+    margin-top: 8px;
+}
+.event-content button::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+.event-content a {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    padding: 4px;
+    color: var(--muted);
+}
+.event-content a:hover {
+    color: var(--accent);
+}
+@media (max-width: 729px) {
+    .event-line {
+        grid-template-columns: 30px minmax(0, 1fr);
+        gap: 13px;
+    }
+    .event-line::before {
+        left: 14px;
+    }
+    .event-line time {
+        position: absolute;
+        left: 0;
+        top: 53px;
+        padding: 0;
+        background: var(--bg);
+        font-size: 10px;
+    }
+    .event-dot {
+        width: 30px;
+        height: 30px;
+    }
+    .event-content {
+        padding: 13px 15px;
+    }
+    .event-content a {
+        top: 9px;
+        right: 8px;
+    }
+    .event-meta {
+        padding-right: 17px;
+        font-size: 11px;
+        gap: 5px;
+    }
+    .event-meta img,
+    .event-meta .fallback {
+        width: 16px;
+        height: 16px;
+    }
+    .event-content button {
+        font-size: 14px;
+    }
+    .event-controls .control span,
+    .event-diff {
+        display: none;
+    }
+    .event-controls .tabs {
+        gap: 2px;
+        justify-content: start;
+        flex-wrap: wrap;
+    }
+    .event-controls .tabs button {
+        padding: 5px 6px;
+        font-size: 12px;
+    }
+    .event-controls .tabs button span {
+        font-size: 10px;
+    }
+    .event-day {
+        font-size: 14px;
+    }
+}
+@media (max-width: 480px) {
+    .event-controls .tabs button span {
+        display: none;
+    }
+    .event-controls .tabs button {
+        font-size: 11px;
+        padding-inline: 5px;
+    }
+}

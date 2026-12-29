@@ -1,0 +1,6 @@
+# MIT · Optional public source. Set GITUMI_SOURCES to this file.
+gitlab:
+  - id: gitlab
+    name: GitLab.com
+    url: https://gitlab.com
+    default: gitlab-examples/nodejs

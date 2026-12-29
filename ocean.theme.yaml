@@ -1,0 +1,28 @@
+# MIT · Copy this file, edit values, then import from Appearance.
+version: 1
+name: 海风
+theme: day             # day, night, sunset, system
+accent: "#007d92"      # Keep the quotes around a hex color.
+card: classic          # classic, paper, ink
+layout: grid           # grid, list, stream
+descriptions: true
+labels: true
+motion: true           # Also respects the OS reduced motion preference.
+radius: 16             # 0–28 px
+gap: 16                # 8–32 px
+spread: 92             # 0–100, controls masonry variation
+fontSize: 14           # 12–18 px
+
+# Use null for the built-in illustration. For local images select the
+# YAML and both pictures together, or use the ZIP exported by the editor.
+cover: null
+wallpaper: null
+
+# Example replacing cover: null
+# cover:
+#   src: lake.webp
+#   x: 50              # horizontal focus (0–100)
+#   y: 35              # vertical focus (0–100)
+#   zoom: 120          # 100–220 percent
+#   shade: 20          # 0–95 percent
+#   blur: 0            # 0–24 px

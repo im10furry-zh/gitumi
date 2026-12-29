@@ -1,0 +1,133 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.chart-tip {
+    position: fixed;
+    z-index: 100;
+    pointer-events: none;
+    user-select: none;
+    width: max-content;
+    max-width: min(330px, calc(100vw - 16px));
+    min-width: 145px;
+    padding: 9px 12px;
+    background: var(--panel);
+    color: var(--sub);
+    border: 1px solid color-mix(in srgb, var(--sub) 28%, var(--line));
+    border-radius: 6px;
+    box-shadow: 0 3px 14px #0003;
+    font-size: 13px;
+    font-weight: 450;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.55;
+    animation: fade-in 0.1s ease-out;
+}
+.chart-tip time {
+    font-weight: 500;
+    letter-spacing: -0.15px;
+    margin: 0 0 4px;
+    color: var(--muted);
+}
+.chart-tip > div {
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) max-content;
+    gap: 8px;
+    align-items: center;
+}
+.chart-tip > div + div {
+    margin-top: 3px;
+}
+.chart-tip i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+.chart-tip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chart-tip b {
+    font-weight: 650;
+    color: var(--txt);
+    padding-left: 16px;
+}
+.stats .chart {
+    position: relative;
+    gap: 0;
+    cursor: crosshair;
+    height: 183px;
+}
+.stats .chart > div {
+    margin: 0 0.7%;
+    pointer-events: none;
+}
+.stats .chart > div:hover {
+    background: transparent;
+}
+.stats .chart .guide {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-left: 1px dashed var(--muted);
+    background: none;
+    width: 0;
+    pointer-events: none;
+    opacity: 0.82;
+}
+.stats .line > svg,
+.star-art rect[data-interactive] {
+    cursor: crosshair;
+}
+.stats .chart:focus-visible,
+.line svg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+.stats .stars strong {
+    font-weight: 600;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+}
+.stats .stars strong em {
+    font-size: 12px;
+    font-weight: 460;
+    color: var(--muted);
+    white-space: nowrap;
+}
+.stats .stars .line {
+    margin: 22px 0 0;
+}
+.studio-appearance .save-history {
+    margin-left: 3px;
+    float: none;
+}
+.graph-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+}
+.graph-info b {
+    font-weight: 500;
+    color: var(--muted);
+}
+.stats .chart .guide {
+    z-index: 2;
+    pointer-events: none;
+}
+@media (max-width: 720px) {
+    .chart-tip {
+        font-size: 12px;
+        padding: 8px 10px;
+        min-width: 132px;
+    }
+    .chart-tip b {
+        padding-left: 6px;
+    }
+}

@@ -1,0 +1,21 @@
+# Gitumi · MIT License
+services:
+  gitumi:
+    build: .
+    image: gitumi:1.0.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      GITUMI_USER: ${GITUMI_USER:-im10furry-zh}
+      GITUMI_PUBLIC_URL: ${GITUMI_PUBLIC_URL:-}
+      GITUMI_TOKEN: ${GITUMI_TOKEN:-}
+    volumes:
+      - gitumi:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  gitumi:

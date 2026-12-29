@@ -1,0 +1,392 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+.card-options,
+.art-palette,
+.art-actions,
+.share-tools,
+.manual-share {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+.card-options {
+    margin: 0 7px 8px;
+    gap: 4px;
+    padding: 4px;
+    background: var(--bg);
+    border-radius: 9px;
+}
+.card-options button,
+.art-palette button {
+    font-size: 12px;
+    padding: 6px 8px;
+    white-space: nowrap;
+    justify-content: center;
+    flex: 1;
+    color: var(--sub);
+    border-radius: 6px;
+}
+.card-options button[aria-pressed="true"],
+.art-palette button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--tint);
+}
+.pull-art {
+    width: 100%;
+    height: auto;
+    display: block;
+    aspect-ratio: 2;
+}
+.preview-card {
+    overflow: hidden;
+    padding: 0;
+}
+.preview-card h3 {
+    margin: 0;
+    line-height: 1;
+    letter-spacing: normal;
+}
+.preview-card h3 a {
+    width: 100%;
+    min-height: 0;
+}
+.preview-card.ink .pull-art {
+    border-bottom: 1px solid var(--line);
+}
+.preview-meta {
+    padding: 16px 19px;
+}
+.preview-meta p {
+    margin: 0;
+    font-size: 13.6px;
+}
+.preview-meta .tags {
+    margin-top: 11px;
+}
+.preview-meta .card-details {
+    margin-top: 15px;
+    padding-top: 13px;
+}
+.preview-meta > :first-child {
+    margin-top: 0;
+    border-top: 0;
+    padding-top: 0;
+}
+.pull-dialog {
+    width: min(730px, 94vw);
+}
+.pull-dialog section {
+    padding: 24px;
+}
+.art-frame {
+    border-radius: 11px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    margin: 17px auto 13px;
+}
+.art-actions {
+    justify-content: space-between;
+    margin-bottom: 26px;
+}
+.art-palette {
+    gap: 1px;
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 3px;
+}
+.share-tools {
+    position: relative;
+    gap: 6px;
+}
+.share-tools button {
+    height: 35px;
+    font-size: 12px;
+    padding: 0 10px;
+    gap: 6px;
+    border-radius: 8px;
+}
+.share-status {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    padding: 6px 10px;
+    background: var(--txt);
+    color: var(--bg);
+    border-radius: 7px;
+    box-shadow: 0 4px 12px #0001;
+}
+.manual-share {
+    width: 100%;
+    justify-content: space-between;
+    margin-top: 8px;
+}
+.manual-share input {
+    flex: 1;
+    font-size: 12px;
+    background: var(--soft);
+    border-radius: 6px;
+    padding: 9px;
+}
+@media (min-width: 730px) and (max-width: 895px) {
+    nav {
+        gap: 14px;
+    }
+    nav a {
+        gap: 5px;
+    }
+    .head {
+        gap: 10px;
+    }
+    .tools {
+        gap: 4px;
+    }
+    .tools .account {
+        margin-right: 0;
+    }
+}
+@media (max-width: 870px) {
+    .preview-meta {
+        padding: 14px 16px;
+    }
+    .preview-meta p {
+        font-size: 13px;
+    }
+}
+@media (max-width: 630px) {
+    .pull-dialog section {
+        padding: 14px;
+    }
+    .art-actions {
+        row-gap: 12px;
+    }
+    .share-tools {
+        gap: 5px;
+    }
+    .share-tools button {
+        height: 34px;
+        padding: 0 8px;
+        gap: 4px;
+    }
+    .share-tools button span {
+        display: none;
+    }
+    .pull-dialog h2 {
+        font-size: 18px;
+    }
+}
+@media (max-width: 380px) {
+    .card-options button {
+        padding: 5px 3px;
+        font-size: 11px;
+    }
+    .share-tools button {
+        padding: 0 6px;
+    }
+}
+.stars h3 {
+    flex-wrap: wrap;
+}
+.stars .save-quick {
+    margin-left: 7px;
+}
+.stars .ranking b {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.stars .ranking b small {
+    font-weight: 400;
+    padding: 0;
+}
+.lang-popup .menu {
+    min-width: 195px;
+}
+.lang-popup .menu .option:first-of-type {
+    font-size: 12px;
+}
+.looks .card-options button {
+    gap: 4px;
+}
+.swatches button {
+    font-size: 12px;
+}
+.app:lang(en) .metrics > div {
+    padding-inline: clamp(12px, 1.7vw, 27px);
+}
+.app:lang(en) .metrics > div:first-child {
+    padding-left: 0;
+}
+.app:lang(en) .metrics > div:last-child {
+    padding-right: 0;
+}
+@media (min-width: 986px) and (max-width: 1075px) {
+    .filters .sort > .control span,
+    .filters .sort > .control svg:last-child {
+        display: none;
+    }
+}
+@media (min-width: 871px) and (max-width: 944px) {
+    .tabs button {
+        padding-inline: 6px;
+    }
+    .filters .search {
+        width: 120px;
+    }
+}
+@media (min-width: 730px) and (max-width: 829px) {
+    .head nav {
+        gap: 12px;
+    }
+    .head nav a {
+        font-size: 12px;
+    }
+    .app:lang(ja) .head nav {
+        gap: 9px;
+    }
+    .tools .account {
+        padding: 0 8px;
+        gap: 4px;
+    }
+    .account input {
+        width: 106px;
+    }
+}
+@media (max-width: 870px) {
+    .app:lang(en) .metrics > div {
+        padding-inline: 1vw;
+    }
+}
+@media (max-width: 729px) {
+    .app:lang(en) .metrics > div {
+        padding-inline: 0;
+    }
+    .tools .rss .menu {
+        right: -84px;
+    }
+}
+@media (max-width: 540px) {
+    .stars .save-quick {
+        margin-left: 0;
+    }
+    .stars h3 {
+        font-size: 15px;
+    }
+    .stars .ranking b {
+        gap: 3px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+    .app:lang(ja) .metrics > div > div {
+        font-size: 9.5px;
+    }
+    .app:lang(ja) .tabs button {
+        padding-inline: 3px;
+    }
+    .app:lang(ja) .tabs button span {
+        font-size: 10px;
+    }
+    .looks .card-options button {
+        padding: 6px 3px;
+    }
+}
+@media (max-width: 380px) {
+    .app:lang(en) .tabs button,
+    .app:lang(ja) .tabs button {
+        font-size: 11px;
+    }
+    .app:lang(ja) .metrics > div > div {
+        font-size: 8px;
+    }
+    .metrics > div > div {
+        font-size: 9px;
+    }
+    .looks .card-options button {
+        padding: 6px 2px;
+    }
+    .looks .card-options button svg {
+        width: 12px;
+    }
+}
+.md-bundle {
+    flex: 1 0 100%;
+    min-width: 0;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 12px;
+}
+.md-bundle textarea {
+    background: var(--bg);
+    color: var(--sub);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    display: block;
+    font:
+        12px/1.5 Consolas,
+        monospace;
+    width: 100%;
+    padding: 10px;
+    resize: vertical;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.md-bundle small {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    margin: 9px 0;
+}
+.md-bundle > div {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+}
+.share-tools:has(.md-bundle) {
+    max-width: 100%;
+    justify-content: flex-end;
+    flex: 1 0 100%;
+}
+.share-tools:has(.md-bundle) .share-status {
+    top: auto;
+    bottom: 2px;
+    right: 5px;
+}
+.credits {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 10px 10px 5px;
+    margin: 6px 0 0;
+    border-top: 1px solid var(--line);
+    gap: 4px;
+}
+@media (max-width: 400px) {
+    .share-tools button {
+        padding-inline: 6px;
+        gap: 3px;
+    }
+    .share-tools {
+        gap: 4px;
+    }
+    .md-bundle > div {
+        justify-content: space-between;
+    }
+    .md-bundle > div button {
+        font-size: 11px;
+    }
+    .md-bundle > div button svg {
+        display: none;
+    }
+}

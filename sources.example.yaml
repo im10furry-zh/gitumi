@@ -1,0 +1,14 @@
+# MIT · Server settings. Copy this file to sources.yaml.
+# GitHub is built in. Use one stable ID per GitLab installation.
+gitlab:
+  - id: team
+    name: Team GitLab
+    url: https://gitlab.example.com
+    default: group/subgroup/project
+    # Public data needs no token if anonymous access is enabled.
+    # Set only the name of a server-side environment variable here.
+    # token_env: TEAM_GITLAB_READ_TOKEN
+  # - id: gitlab-com
+  #   name: GitLab.com
+  #   url: https://gitlab.com
+  #   default: gitlab-org/gitlab

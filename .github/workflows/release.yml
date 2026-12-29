@@ -34,7 +34,7 @@ jobs:
           files=("gitumi-$version-linux-amd64.tar.gz" "gitumi-$version-linux-arm64.tar.gz")
           gzip -t -- "${files[@]}"
           {
-            echo 'Download the Linux image for your architecture and import it with Docker.'
+            echo 'Download the Linux image for your architecture. Substitute arm64 for amd64 on ARM servers.'
             echo
             echo '```sh'
             echo "docker load -i ${files[0]}"

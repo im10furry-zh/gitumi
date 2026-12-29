@@ -50,7 +50,7 @@ jobs:
         run: pnpm check
       - name: Check Go formatting and modules
         run: |
-          unformatted=$(gofmt -l ./*.go)
+          unformatted=$(git ls-files -z -- '*.go' | xargs -0 -r gofmt -l)
           if [[ -n "$unformatted" ]]; then
             printf 'Run gofmt on these files\n%s\n' "$unformatted"
             exit 1
@@ -126,12 +126,21 @@ jobs:
           test "$(docker inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = "linux/$ARCH"
           test "$(docker inspect --format '{{.Config.User}}' "$IMAGE")" = "65532:65532"
           docker run -d --name gitumi-test --read-only --cap-drop ALL \
+            --health-interval=1s --health-timeout=3s --health-retries=15 \
             --security-opt no-new-privileges -p 127.0.0.1:8787:8787 \
             -e GITUMI_USER=example/demo "$IMAGE"
           trap 'docker logs gitumi-test; docker rm -fv gitumi-test' EXIT
+          for _ in {1..30}; do
+            state=$(docker inspect --format '{{.State.Status}}/{{.State.Health.Status}}' gitumi-test)
+            case "$state" in
+              running/healthy) break ;;
+              running/starting) sleep 1 ;;
+              *) echo "::error::Container state $state" ; exit 1 ;;
+            esac
+          done
+          test "$state" = running/healthy
           url=http://127.0.0.1:8787
-          curl -fsS --retry 8 --retry-connrefused --retry-delay 1 "$url/healthz"
-          docker exec gitumi-test /gitumi healthcheck
+          test "$(curl -fsS -o /dev/null -w '%{http_code}' "$url/healthz")" = 204
           curl -fsS "$url/api/sources" | jq -e 'any(.[]; .id == "gitlab")'
           curl -fsS "$url/sitemap.xml" | grep -F '/r/example/demo'
           curl -fsS "$url/licenses" -o "$RUNNER_TEMP/licenses"

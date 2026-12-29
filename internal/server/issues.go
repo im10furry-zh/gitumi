@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,25 +38,36 @@ type issue struct {
 }
 
 type issuePage struct {
-	cursor  string
-	Items   []issue `json:"items"`
-	Page    int     `json:"page"`
-	Total   *int    `json:"total,omitempty"`
-	HasMore bool    `json:"hasMore"`
-	At      string  `json:"at"`
-	Partial bool    `json:"partial,omitempty"`
-	Warning string  `json:"warning,omitempty"`
-	RetryAt int64   `json:"retryAt,omitempty"`
+	cursor    string
+	bodies    map[string]string
+	bodyBytes int
+	Items     []issue `json:"items"`
+	Page      int     `json:"page"`
+	Total     *int    `json:"total,omitempty"`
+	HasMore   bool    `json:"hasMore"`
+	At        string  `json:"at"`
+	Partial   bool    `json:"partial,omitempty"`
+	Warning   string  `json:"warning,omitempty"`
+	RetryAt   int64   `json:"retryAt,omitempty"`
 }
 
 type issueQuery struct {
 	subject, repo string
 	page, number  int
+	fromPage      int
+	updated       string
 }
 
-var errIssue = errors.New("找不到公开 Issue")
+var (
+	errIssue  = errors.New("找不到公开 Issue")
+	issueTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$`)
+)
 
-const issueTTL = 5 * time.Minute
+const (
+	issueTTL        = 5 * time.Minute
+	issuePreview    = 1200
+	issueBodyBudget = 180 << 10 // UTF-8 bytes per cached list, shared across all rows
+)
 
 func (q issueQuery) key() string {
 	return fmt.Sprintf("%s:%s:%d:%d", q.subject, q.repo, q.number, q.page)
@@ -77,6 +89,21 @@ func (a *app) issueQuery(r *http.Request) (issueQuery, bool) {
 			return q, false
 		}
 		q.number = int(n)
+	}
+	if v.Has("fromPage") || v.Has("updated") {
+		if q.number == 0 || len(v["fromPage"]) != 1 || len(v["updated"]) != 1 ||
+			len(v["repo"]) != 1 || len(v["number"]) != 1 || len(v["page"]) > 1 ||
+			strconv.Itoa(q.number) != v.Get("number") || (v.Has("page") && v.Get("page") != "1") {
+			return q, false
+		}
+		q.fromPage, _ = strconv.Atoi(v.Get("fromPage"))
+		q.updated = v.Get("updated")
+		if q.fromPage < 1 || q.fromPage > 10 || strconv.Itoa(q.fromPage) != v.Get("fromPage") || !issueTime.MatchString(q.updated) {
+			return q, false
+		}
+		if _, err := time.Parse(time.RFC3339, q.updated); err != nil {
+			return q, false
+		}
 	}
 	return q, true
 }
@@ -108,22 +135,43 @@ func (page *issuePage) add(q issueQuery, i issue) {
 	if i.Labels == nil {
 		i.Labels = []string{}
 	}
-	if q.number == 0 && len(i.Body) > 1200 {
-		if body := []rune(i.Body); len(body) > 1200 {
-			i.Body = string(body[:1200]) + "…"
-			i.Long = true
+	if q.number == 0 && len(i.Body) > issuePreview {
+		// Keep only already validated public rows. Limit extra storage and
+		// stop scanning at the preview boundary even for very large bodies.
+		count := 0
+		for offset := range i.Body {
+			if count == issuePreview {
+				if len(i.Body) <= issueBodyBudget-page.bodyBytes {
+					if page.bodies == nil {
+						page.bodies = make(map[string]string)
+					}
+					page.bodies[i.version()] = i.Body
+					page.bodyBytes += len(i.Body)
+				}
+				i.Body = i.Body[:offset] + "…"
+				i.Long = true
+				break
+			}
+			count++
 		}
 	}
 	page.Items = append(page.Items, i)
 }
 
+func (i issue) version() string {
+	return i.Repo + "#" + strconv.Itoa(i.Number) + "@" + i.Updated
+}
+
+// Only this SQLite envelope carries full text and pagination cursors.
+// Both expire and are evicted atomically with their validated list.
 type cachedIssuePage struct {
 	issuePage
-	Cursor string `json:"cursor,omitempty"`
+	Cursor string            `json:"cursor,omitempty"`
+	Bodies map[string]string `json:"bodies,omitempty"`
 }
 
 func (s *store) saveIssues(q issueQuery, p issuePage) error {
-	raw, err := json.Marshal(cachedIssuePage{p, p.cursor})
+	raw, err := json.Marshal(cachedIssuePage{issuePage: p, Cursor: p.cursor, Bodies: p.bodies})
 	if err != nil {
 		return err
 	}
@@ -143,7 +191,28 @@ func (s *store) cachedIssues(q issueQuery) (issuePage, bool) {
 		return issuePage{}, false
 	}
 	p.issuePage.cursor = p.Cursor
+	p.issuePage.bodies = p.Bodies
 	return p.issuePage, time.Since(time.Unix(checked, 0)) < issueTTL
+}
+
+func (s *store) issueFromList(q issueQuery) (issuePage, bool) {
+	source, fresh := s.cachedIssues(issueQuery{subject: q.subject, page: q.fromPage})
+	if !fresh || source.Page != q.fromPage || len(source.bodies) == 0 {
+		return issuePage{}, false
+	}
+	for _, item := range source.Items {
+		if !item.Long || item.Updated != q.updated || !q.matches(item) {
+			continue
+		}
+		text, ok := source.bodies[item.version()]
+		if !ok || len(text) > issueBodyBudget {
+			continue
+		}
+		item.Body, item.Long = text, false
+		total := 1
+		return issuePage{Items: []issue{item}, Page: 1, At: source.At, Total: &total}, true
+	}
+	return issuePage{}, false
 }
 
 func (a *app) issues(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +225,7 @@ func (a *app) issues(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if page.Warning == "" {
+	if page.Warning == "" && q.fromPage == 0 {
 		w.Header().Set("Cache-Control", "private, max-age=60")
 	}
 	reply(w, 200, page)
@@ -164,6 +233,11 @@ func (a *app) issues(w http.ResponseWriter, r *http.Request) {
 
 // Both JSON and RSS requests use the same validated page, lock and quota.
 func (a *app) issueData(w http.ResponseWriter, r *http.Request, q issueQuery) (issuePage, bool) {
+	if q.fromPage > 0 {
+		if detail, ok := a.db.issueFromList(q); ok {
+			return detail, true
+		}
+	}
 	key := q.key()
 	if a.graphIssues(q) {
 		key = q.subject
@@ -174,6 +248,11 @@ func (a *app) issueData(w http.ResponseWriter, r *http.Request, q issueQuery) (i
 	}
 	defer release()
 	prev, fresh := a.db.cachedIssues(q)
+	// A stale detail must not override a fresher version in the list,
+	// including when the public detail endpoint is temporarily unavailable.
+	if q.updated != "" && (len(prev.Items) != 1 || prev.Items[0].Updated != q.updated) {
+		prev, fresh = issuePage{}, false
+	}
 	if fresh {
 		return prev, true
 	}

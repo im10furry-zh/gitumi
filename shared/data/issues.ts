@@ -21,9 +21,70 @@ type RawIssue = Entry & {
 type Search = { items: RawIssue[]; total_count?: number; incomplete_results?: boolean }
 const ttl = 300
 const maxPage = 10
+const pageNumber = /^(?:[1-9]|10)$/
 const preview = 1200
+export const issueBodyPrefix = "issues:v2:bodies:"
+export const issueBodyBudget = 352 * 1024
+type PageBodies = Pick<IssuePage, "at" | "items">
+const bodyKey = (api: Platform, name: string, page: number) =>
+    issueBodyPrefix + api.source.url + ":" + name.toLowerCase() + ":" + page
 const absent = () => new ApiError("未找到对应的 Issue", 404)
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+// The UI sorts by update time. Give the first screen priority, reserving
+// space for shorter rows so one large description cannot evict every other entry.
+async function saveBodies(api: Platform, name: string, page: number, at: string, rows: Issue[]) {
+    if (!rows.length) return
+    const items: Issue[] = []
+    const encoder = new TextEncoder()
+    let remaining = issueBodyBudget - 128
+    const add = (issue: Issue, reserve = 0) => {
+        if (issue.body.length > remaining - reserve) return
+        const size = encoder.encode(JSON.stringify(issue)).byteLength + 1
+        if (size > remaining - reserve) return
+        items.push(issue)
+        remaining -= size
+    }
+    rows.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
+    for (const issue of rows.slice(0, 8)) add(issue, issueBodyBudget / 4)
+    const rest = rows.filter((issue) => !items.includes(issue))
+    for (const issue of rest.sort((a, b) => a.body.length - b.body.length)) add(issue)
+    if (items.length) await api.store.put(bodyKey(api, name, page), { at, items }, ttl)
+}
+
+function validTime(value: string) {
+    if (
+        !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(
+            value,
+        ) ||
+        !Number.isFinite(Date.parse(value))
+    )
+        return false
+    const day = value.slice(0, 10)
+    return new Date(day).toISOString().slice(0, 10) === day
+}
+
+async function fromList(
+    api: Platform,
+    name: string,
+    page: number,
+    repo: string,
+    number: number,
+    updated: string,
+): Promise<IssuePage | undefined> {
+    const saved = await api.store.get<PageBodies>(bodyKey(api, name, page))
+    if (!saved) return
+    const age = Date.now() - Date.parse(saved.at)
+    if (!Number.isFinite(age) || age < 0 || age >= ttl * 1000) return
+    const issue = saved.items.find(
+        (i) =>
+            i.number === number &&
+            i.updated === updated &&
+            same(i.repo, repo) &&
+            same(name.includes("/") ? i.repo : i.author, name),
+    )
+    if (issue) return { items: [issue], at: saved.at, total: 1, hasMore: false, page: 1 }
+}
 
 // The GitHub issue endpoint also returns PRs. Verify the actual response
 // belongs to this user or repository before allowing it into the cache.
@@ -184,7 +245,8 @@ async function list(api: Platform, name: string, page: number): Promise<IssuePag
         next = !incomplete && (total === undefined ? rows.length === pageSize : total > page * pageSize)
     }
     const seen = new Set<string>(),
-        items: Issue[] = []
+        items: Issue[] = [],
+        bodies: Issue[] = []
     for (const row of rows.slice(0, pageSize)) {
         const issue = normalize(api, name, row, false)
         if (!issue) continue
@@ -192,16 +254,22 @@ async function list(api: Platform, name: string, page: number): Promise<IssuePag
         if (seen.has(id)) continue
         seen.add(id)
         items.push(issue)
+        if (issue.long) {
+            const body = api.lab ? row.description : row.body
+            if (typeof body === "string") bodies.push({ ...issue, body, long: false })
+        }
     }
     items.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || b.number - a.number)
     if (items.length !== rows.length) total = page === 1 && !next ? items.length : undefined
     const hasMore = next && page < maxPage
+    const at = new Date().toISOString()
+    await saveBodies(api, name, page, at, bodies).catch(() => {}) // A cache miss can still use the detail endpoint.
     return {
         items,
         page,
         total,
         hasMore,
-        at: new Date().toISOString(),
+        at,
         partial: incomplete || (next && !hasMore) || items.length !== rows.length,
     }
 }
@@ -218,7 +286,7 @@ export async function issues(api: Platform, name: string, params: URLSearchParam
     if (!validAccount(name, api.lab) && !validProject(name, api.lab))
         throw new ApiError("请输入用户名或 owner/repo", 400)
     const rawPage = params.get("page") ?? "1"
-    if (!/^(?:[1-9]|10)$/.test(rawPage)) throw new ApiError("无效的页码", 400)
+    if (!pageNumber.test(rawPage)) throw new ApiError("无效的页码", 400)
     const page = Number(rawPage)
     const repo = params.get("repo"),
         number = params.get("number")
@@ -229,8 +297,26 @@ export async function issues(api: Platform, name: string, params: URLSearchParam
         if (page !== 1 || (name.includes("/") && !same(name, repo))) throw new ApiError("Issue 参数无效", 400)
     }
 
+    if (params.has("fromPage") || params.has("updated")) {
+        const from = params.get("fromPage"),
+            updated = params.get("updated")
+        if (
+            !repo ||
+            !number ||
+            !from ||
+            !updated ||
+            !pageNumber.test(from) ||
+            !validTime(updated) ||
+            ["fromPage", "updated", "repo", "number", "page"].some((k) => params.getAll(k).length > 1)
+        )
+            throw new ApiError("Issue 参数无效", 400)
+        const saved = await fromList(api, name, Number(from), repo, Number(number), updated).catch(
+            () => undefined,
+        )
+        if (saved) return saved
+    }
     const scope = repo ? "detail:" + repo + ":" + number : "page:" + page
-    const key = "issues:" + name.toLowerCase() + ":" + scope.toLowerCase()
+    const key = (repo ? "issues:" : "issues:v2:") + name.toLowerCase() + ":" + scope.toLowerCase()
     let failure: ApiError | undefined
     const result = await api.cached(
         key,

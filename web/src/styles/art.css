@@ -8,8 +8,7 @@
 .card-options,
 .art-palette,
 .art-actions,
-.share-tools,
-.manual-share {
+.share-tools {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -104,7 +103,7 @@
     position: relative;
     gap: 6px;
 }
-.share-tools button {
+.share-tools > button {
     height: 35px;
     font-size: 12px;
     padding: 0 10px;
@@ -113,7 +112,9 @@
 }
 .share-status {
     position: absolute;
-    top: calc(100% + 7px);
+    bottom: calc(100% + 7px);
+    max-width: min(300px, 80vw);
+    width: max-content;
     right: 0;
     z-index: 5;
     display: flex;
@@ -125,18 +126,6 @@
     color: var(--bg);
     border-radius: 7px;
     box-shadow: 0 4px 12px #0001;
-}
-.manual-share {
-    width: 100%;
-    justify-content: space-between;
-    margin-top: 8px;
-}
-.manual-share input {
-    flex: 1;
-    font-size: 12px;
-    background: var(--soft);
-    border-radius: 6px;
-    padding: 9px;
 }
 @media (min-width: 730px) and (max-width: 895px) {
     nav {
@@ -173,13 +162,10 @@
     .share-tools {
         gap: 5px;
     }
-    .share-tools button {
+    .share-tools > button {
         height: 34px;
         padding: 0 8px;
         gap: 4px;
-    }
-    .share-tools button span {
-        display: none;
     }
     .pull-dialog h2 {
         font-size: 18px;
@@ -190,7 +176,7 @@
         padding: 5px 3px;
         font-size: 11px;
     }
-    .share-tools button {
+    .share-tools > button {
         padding: 0 6px;
     }
 }
@@ -318,52 +304,6 @@
         width: 12px;
     }
 }
-.md-bundle {
-    flex: 1 0 100%;
-    min-width: 0;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    padding: 12px;
-}
-.md-bundle textarea {
-    background: var(--bg);
-    color: var(--sub);
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    display: block;
-    font:
-        12px/1.5 Consolas,
-        monospace;
-    width: 100%;
-    padding: 10px;
-    resize: vertical;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-}
-.md-bundle small {
-    display: block;
-    color: var(--muted);
-    font-size: 12px;
-    margin: 9px 0;
-}
-.md-bundle > div {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-}
-.share-tools:has(.md-bundle) {
-    max-width: 100%;
-    justify-content: flex-end;
-    flex: 1 0 100%;
-}
-.share-tools:has(.md-bundle) .share-status {
-    top: auto;
-    bottom: 2px;
-    right: 5px;
-}
 .credits {
     font-size: 11px;
     color: var(--muted);
@@ -373,20 +313,168 @@
     gap: 4px;
 }
 @media (max-width: 400px) {
-    .share-tools button {
+    .share-tools > button {
         padding-inline: 6px;
         gap: 3px;
     }
     .share-tools {
         gap: 4px;
     }
-    .md-bundle > div {
-        justify-content: space-between;
+}
+
+.share-tools > button .share-caret {
+    opacity: 0.8;
+    transition: transform 155ms ease;
+}
+.share-tools > button[aria-expanded="true"] .share-caret {
+    transform: rotate(180deg);
+}
+.share-popover {
+    position: fixed;
+    inset: auto;
+    width: max-content;
+    min-width: min(160px, 92vw);
+    max-width: calc(100vw - 16px);
+    z-index: 40;
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 5px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--txt);
+    border-radius: 11px;
+    box-shadow:
+        0 10px 32px #0003,
+        0 2px 6px #0001;
+    --enter: -4px;
+}
+.share-popover[data-side="top"] {
+    --enter: 4px;
+}
+.share-popover[data-closing] {
+    pointer-events: none;
+}
+.share-popover[hidden] {
+    display: none;
+}
+.share-popover [role="menuitem"] {
+    width: 100%;
+    border-radius: 7px;
+    padding: 10px 12px;
+    color: var(--sub);
+    gap: 10px;
+    min-height: 38px;
+    font-size: 13px;
+    text-align: left;
+}
+.share-popover [role="menuitem"]:disabled {
+    cursor: not-allowed;
+}
+.share-popover [role="menuitem"]:is(:focus-visible, :hover):not(:disabled) {
+    background: var(--tint);
+    color: var(--accent);
+    outline: none;
+}
+.share-popover [role="menuitem"] svg {
+    flex-shrink: 0;
+}
+.manual-copy {
+    width: min(340px, 88vw);
+    padding: 12px;
+}
+.manual-copy > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 550;
+    font-size: 13px;
+}
+.manual-copy textarea {
+    display: block;
+    color: var(--sub);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font:
+        12px/1.5 Consolas,
+        monospace;
+    width: 100%;
+    resize: vertical;
+    margin-top: 10px;
+    padding: 9px;
+}
+.dialog-actions .origin-copy {
+    display: grid;
+    gap: 0;
+    justify-content: center;
+}
+.dialog-actions .origin-copy > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    grid-area: 1/1;
+    max-width: none;
+    gap: 7px;
+    opacity: 1;
+    transform: translateY(0);
+}
+.dialog-actions .origin-copy > span:last-child {
+    color: var(--green);
+}
+.dialog-actions .origin-copy:not([data-copied]) > span:last-child,
+.dialog-actions .origin-copy[data-copied] > span:first-child {
+    opacity: 0;
+    transform: translateY(3px);
+}
+@keyframes open-actions {
+    from {
+        opacity: 0;
+        transform: translateY(var(--enter));
     }
-    .md-bundle > div button {
-        font-size: 11px;
+    to {
+        opacity: 1;
+        transform: translateY(0);
     }
-    .md-bundle > div button svg {
+}
+@keyframes close-actions {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(var(--enter));
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .share-popover {
+        animation: open-actions 155ms cubic-bezier(0.22, 0.74, 0.34, 1) both;
+    }
+    .share-popover[data-closing] {
+        animation: close-actions 125ms ease-in both;
+    }
+    .dialog-actions .origin-copy > span {
+        transition:
+            opacity 140ms ease,
+            transform 140ms ease;
+    }
+}
+@media (pointer: coarse) {
+    .share-popover [role="menuitem"] {
+        min-height: 44px;
+    }
+}
+@media (max-width: 480px) {
+    .art-actions .share-tools .share-caret {
+        display: none;
+    }
+    .art-actions .share-tools {
+        margin-left: auto;
+    }
+}
+@media (max-width: 360px) {
+    .art-actions .share-tools > button > svg {
         display: none;
     }
 }

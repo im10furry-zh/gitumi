@@ -38,12 +38,17 @@ export const validAccount = (name: string, lab = gitlab) => account(name, lab)
 export const validProject = (name: string, lab = gitlab) => project(name, lab)
 export const targetPath = (name: string, instance = source) => path(name, instance)
 
+export function issueNumber(raw: string) {
+    return /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647 ? Number(raw) : null
+}
+
 export function parseTarget(value: string, fallback = source, instances = sources) {
     let input = value
         .trim()
         .replace(/^@/, "")
         .replace(/^github\.com\//i, "https://github.com/")
     let instance = fallback
+    let issue: number | "list" | undefined
     if (/^https?:\/\//i.test(input)) {
         try {
             const url = new URL(input)
@@ -57,14 +62,29 @@ export function parseTarget(value: string, fallback = source, instances = source
             if (!selected || url.username || url.password) return null
             instance = selected
             const base = new URL(instance.url).pathname.replace(/\/$/, "")
-            input = decodeURIComponent(url.pathname.slice(base.length + 1)).split("/-/")[0]
+            const route = decodeURIComponent(url.pathname.slice(base.length + 1)).replace(/\/+$/, "")
+            const match = instance.id
+                ? route.match(/^(.+)\/-\/(?:issues|work_items)(?:\/(\d+))?$/)
+                : route.match(/^([^/]+\/[^/]+)\/issues(?:\/(\d+))?$/)
+            if (match) {
+                if (match[2] && !issueNumber(match[2])) return null
+                issue = match[2] ? Number(match[2]) : "list"
+            }
+            input = route.split("/-/")[0]
             if (!instance.id) input = input.split("/").slice(0, 2).join("/")
         } catch {
             return null
         }
+    } else if (input.includes("#")) {
+        const index = input.indexOf("#")
+        const id = issueNumber(input.slice(index + 1))
+        if (!id) return null
+        issue = id
+        input = input.slice(0, index)
     }
     const name = input.replace(/\/+$/, "").replace(/\.git$/i, "")
     const project = name.includes("/")
     const ok = project ? validProject(name, !!instance.id) : validAccount(name, !!instance.id)
-    return ok ? { name, instance, project } : null
+    if (!ok || (issue && !project)) return null
+    return { name, instance, project, ...(issue && { issue }) }
 }

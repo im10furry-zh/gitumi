@@ -25,7 +25,16 @@ import {
     ListFilter,
     FileDown,
 } from "lucide-react"
-import { api, useUI } from "../../app/store"
+import { useDiff, useUI } from "../../app/store"
+import {
+    cachedCatalog,
+    readCatalog,
+    cachedStar,
+    samples,
+    loadStars,
+    starFailure,
+    type StarEntry,
+} from "../../lib/starRequests"
 import { summary, periods, type Feed } from "../../lib/model"
 import {
     chartNames,
@@ -47,7 +56,6 @@ import {
     ranked,
     timeline,
     sumStars,
-    type StarData,
     type Row,
     repositoryGroups,
     kindName,
@@ -70,76 +78,95 @@ const chartIcons = {
     card: PanelsTopLeft,
 }
 const scopeIcons = { original: FolderGit2, fork: GitFork, custom: ListFilter }
-type Entry = { value?: StarData; error?: string }
-function useStars(login: string, names: string[], days: number | null) {
-    const [cache, save] = useState<Record<string, Entry>>({})
-    const [retry, again] = useState(0)
-    const loaded = useRef(new Map<string, number>())
+type Selection = Record<string, StarEntry>
+function useStars(
+    feed: Feed,
+    catalog: Catalog | null | undefined,
+    names: string[],
+    days: number | null,
+    wait: boolean,
+) {
+    const login = feed.user.login
+    const [request, ask] = useState(() => ({ name: "", time: Date.now() }))
+    const [current, update] = useState<{ source: Selection; state: Selection }>()
     const group = names.join(",")
-    const prefix = login + (days != null ? ":days" + days + ":" : ":public:")
-    useEffect(() => {
-        const controller = new AbortController()
-        async function run() {
-            const queue = group.split(",").filter(Boolean)
-            for (let i = 0; i < queue.length; i++) {
-                const name = queue[i]
-                if (controller.signal.aborted) return
-                const key = prefix + name
-                if (Date.now() - (loaded.current.get(key) ?? 0) < 3600000) continue
-                try {
-                    const path =
-                        "stars/" +
-                        encodeURIComponent(login) +
-                        "?public=1&source=1&repo=" +
-                        encodeURIComponent(name) +
-                        (days != null ? "&history=1&days=" + days : "")
-                    const value = await api<StarData>(path, controller.signal)
-                    if (!controller.signal.aborted) {
-                        if (value.more && i < 210) queue.push(name)
-                        else if (!value.warning && !value.partial) loaded.current.set(key, Date.now())
-                        save((prev) => ({ ...prev, [key]: { value } }))
-                    }
-                } catch (e) {
-                    if (!controller.signal.aborted)
-                        save((prev) => ({
-                            ...prev,
-                            [key]: {
-                                error:
-                                    e instanceof Error && !(e instanceof TypeError)
-                                        ? e.message
-                                        : "未能加载仓库数据",
-                            },
-                        }))
+    const known = useMemo(() => samples(feed, catalog, useDiff.getState().data), [feed, catalog])
+    const baseline = useMemo(() => {
+        const initial: Selection = {}
+        for (const name of group.split(",").filter(Boolean)) {
+            const saved = cachedStar(login, name, days)
+            const item = days === null ? known.get(name.toLowerCase()) : undefined
+            if (saved && (!item || saved.checked >= item.checked)) {
+                initial[name] = { value: saved }
+            } else if (item) {
+                const value = { ...item, repo: name }
+                const fresh = request.time / 1000 - item.checked < 3600
+                const lookupParent = !!item.info?.fork && !item.info.parent
+                initial[name] = {
+                    value,
+                    pending: !fresh || (lookupParent && name === request.name),
+                    lookupParent,
                 }
-            }
+            } else initial[name] = { pending: true }
         }
-        void run()
+        return initial
+    }, [known, login, group, days, request])
+
+    useEffect(() => {
+        if (wait) return
+        const batch = group.split(",").filter((name) => {
+            const seed = baseline[name]
+            return name && seed?.pending
+        })
+        if (!batch.length) return
+        const controller = new AbortController()
+        const state = { ...baseline }
+        void loadStars(login, batch, days, controller.signal, (name, entry) => {
+            if (controller.signal.aborted) return
+            state[name] = entry.value ? entry : { value: state[name].value, ...entry }
+            update({ source: baseline, state: { ...state } })
+        })
         return () => controller.abort()
-    }, [group, login, prefix, retry, days])
-    return { entry: (name: string) => cache[prefix + name], retry: () => again((n) => n + 1) }
+    }, [login, group, baseline, days, wait, request])
+    return {
+        entry: (name: string) => (current?.source === baseline ? current.state[name] : baseline[name]),
+        retry: (name = "") => ask({ name, time: Date.now() }),
+    }
 }
 
 export default function StarStudio({ feed }: { feed: Feed }) {
-    const { t, issue, num } = useLocale()
+    const { t, issue, num, locale } = useLocale()
     const chart = useUI((s) => s.chart)
     const login = feed.user.login
     const available = useMemo(() => summary(feed.items).repos.map(([name]) => name), [feed.items])
-    const [catalog, store] = useState<Catalog | null | undefined>(() =>
-        feed.project ? { repos: [feed.project], partial: false, checked: 0 } : undefined,
-    )
+    const [catalog, store] = useState<Catalog | null | undefined>(() => cachedCatalog(login))
     const [version, refresh] = useState(0)
+    const [catalogError, markCatalogError] = useState<StarEntry>()
+    const skipCatalog = !!feed.project || (chart.scope === "custom" && chart.repos.length > 0)
     useEffect(() => {
+        if (skipCatalog) return
         const controller = new AbortController()
-        if (feed.project) return
-        void api<Catalog>("repos/" + encodeURIComponent(login), controller.signal)
+        void readCatalog(login, controller.signal)
             .then((result) => {
-                if (!controller.signal.aborted) store(result)
+                if (!controller.signal.aborted) {
+                    store(result)
+                    markCatalogError(undefined)
+                }
             })
-            .catch(() => {
-                if (!controller.signal.aborted) store(null)
+            .catch((e) => {
+                if (!controller.signal.aborted) {
+                    store(null)
+                    markCatalogError(starFailure(e))
+                }
             })
         return () => controller.abort()
-    }, [login, version, feed.project])
+    }, [login, version, skipCatalog])
+    const reason = (entry: StarEntry) =>
+        entry.retryAt
+            ? t("本次请求受限，可在 {time} 后重试", {
+                  time: new Date(entry.retryAt * 1000).toLocaleTimeString(locale, { hour12: false }),
+              })
+            : issue(entry.error || "未能加载仓库数据")
     const groups = useMemo(
         () => repositoryGroups(login, catalog?.repos ?? [], available),
         [login, catalog, available],
@@ -158,7 +185,7 @@ export default function StarStudio({ feed }: { feed: Feed }) {
         chart.repos.some((name) => !groups[requested].includes(name))
             ? "custom"
             : requested
-    const loading = catalog === undefined && !chart.repos.length
+    const loading = !skipCatalog && catalog === undefined && !chart.repos.length
     const selected = chart.repos.length
         ? chart.repos
         : feed.project && chart.scope !== "custom"
@@ -168,7 +195,13 @@ export default function StarStudio({ feed }: { feed: Feed }) {
             : groups[scope].slice(0, repoLimit)
     const repoSet = new Set(selected.map((name) => name.toLowerCase()))
     const history = timeline(chart.type)
-    const { entry, retry } = useStars(login, selected, history ? chart.days : null)
+    const { entry, retry } = useStars(
+        feed,
+        catalog,
+        selected,
+        history ? chart.days : null,
+        !skipCatalog && catalog === undefined,
+    )
     const art = useRef<SVGSVGElement>(null)
     const [text, change] = useState("")
     const [error, warn] = useState("")
@@ -178,14 +211,13 @@ export default function StarStudio({ feed }: { feed: Feed }) {
         const value = entry(name)?.value
         return value ? [{ ...value, color: paint.series[i] }] : []
     })
-    const pending = loading || selected.some((name) => !entry(name))
+    const pending = loading || selected.some((name) => !entry(name) || entry(name)?.pending)
     const failed = selected.some((name) => entry(name)?.error)
     const card = chart.type === "card"
     const visible = card ? rows.filter((r) => r.repo === selected[0]) : history ? rows : ranked(rows)
     const official = !!visible.length && visible.every((r) => r.source !== "local")
     const daily = !!chart.daily && official
-    const fetching = visible.some((r) => r.more)
-    const partial = visible.some((r) => r.partial && !r.more)
+    const partial = visible.some((r) => r.partial || r.more)
     const share = shareUrl(login, starHash({ ...chart, scope, repos: selected }))
     const markdown = [
         `![${t("Star 图")}]({image})`,
@@ -234,7 +266,7 @@ export default function StarStudio({ feed }: { feed: Feed }) {
                     art={art}
                     url={share}
                     name={(card ? selected[0] || login : login).replaceAll("/", "-") + "-stars-" + chart.type}
-                    disabled={pending || fetching || !visible.length}
+                    disabled={pending || !visible.length}
                     markdown={markdown}
                 />
             </div>
@@ -276,9 +308,9 @@ export default function StarStudio({ feed }: { feed: Feed }) {
                     </div>
                 </div>
             )}
-            {catalog === null && (
+            {!skipCatalog && catalog === null && (
                 <aside>
-                    {t("未能读取名下仓库")}
+                    {catalogError?.retryAt ? reason(catalogError) : t("未能读取名下仓库")}
                     <button onClick={() => refresh(version + 1)}>{t("重试")}</button>
                 </aside>
             )}
@@ -425,13 +457,13 @@ export default function StarStudio({ feed }: { feed: Feed }) {
                             ))}
                         </div>
                         <div className="graph-info">
-                            {pending || fetching ? (
+                            {pending ? (
                                 <small>{t("正在读取 Star 数据…")}</small>
                             ) : failed ? (
                                 <small>{t("数据不完整")}</small>
                             ) : null}
                             {partial && (
-                                <button className="retry-history" onClick={retry}>
+                                <button className="retry-history" disabled={pending} onClick={() => retry()}>
                                     {t("继续加载历史")}
                                 </button>
                             )}
@@ -439,7 +471,7 @@ export default function StarStudio({ feed }: { feed: Feed }) {
                                 <button
                                     className="save-history"
                                     title={t("下载历史数据")}
-                                    disabled={pending || fetching}
+                                    disabled={pending}
                                     onClick={() => {
                                         saveFile(
                                             new Blob([starCSV(visible)], { type: "text/csv;charset=utf-8" }),
@@ -516,8 +548,8 @@ export default function StarStudio({ feed }: { feed: Feed }) {
                                             <ArrowUpRight size={13} />
                                         </a>
                                         {state?.error ? (
-                                            <button className="repo-retry" onClick={retry}>
-                                                {issue(state.error)} · {t("重试")}
+                                            <button className="repo-retry" onClick={() => retry(name)}>
+                                                {reason(state)} · {t("重试")}
                                             </button>
                                         ) : (
                                             <span>
@@ -558,6 +590,12 @@ export default function StarStudio({ feed }: { feed: Feed }) {
                                                     </small>
                                                 )}
                                             </span>
+                                        )}
+                                        {state?.lookupParent && !state.pending && (
+                                            <button className="fork-parent" onClick={() => retry(name)}>
+                                                <GitFork size={13} />
+                                                {t("来源")}
+                                            </button>
                                         )}
                                         {parent && (
                                             <button

@@ -5,10 +5,24 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { useRef, useState, type RefObject } from "react"
 import { apiURL } from "../lib/source"
 import { useLocale } from "../app/preferences"
-import { Check, Copy, Download, ImageDown, Link2, X } from "lucide-react"
+import {
+    Check,
+    Copy,
+    Download,
+    ImageDown,
+    Link2,
+    FileArchive,
+    FileCode2,
+    Image as ImageIcon,
+    FileText,
+    AlertCircle,
+    LoaderCircle,
+} from "lucide-react"
+import { useFeedback } from "../lib/clipboard"
+import { ManualCopy, ShareMenu } from "./ShareMenu"
 
 async function localImage(src: string) {
     const url = new URL(src, location.href)
@@ -91,20 +105,14 @@ export function ShareTools({
 }) {
     const { t } = useLocale()
     const [busy, setBusy] = useState(false)
-    const [message, setMessage] = useState("")
-    const [manual, setManual] = useState(false)
-    const [expanded, expand] = useState(false)
-    const code = useRef<HTMLTextAreaElement>(null)
+    const { message, begin, copy } = useFeedback()
+    const [manual, setManual] = useState("")
+    const copyButton = useRef<HTMLButtonElement>(null)
+    const downloadButton = useRef<HTMLButtonElement>(null)
     const snippet = markdown.replaceAll("{image}", "./" + name + ".png")
-    const timer = useRef<number>(0)
-    useEffect(() => () => window.clearTimeout(timer.current), [])
-    function note(value: string) {
-        setMessage(value)
-        window.clearTimeout(timer.current)
-        timer.current = window.setTimeout(() => setMessage(""), 2300)
-    }
     async function save(as: "svg" | "png" | "copy") {
         if (!art.current || busy) return
+        const note = begin()
         setBusy(true)
         try {
             const svg = svgFile(art.current)
@@ -123,6 +131,7 @@ export function ShareTools({
     }
     async function bundle() {
         if (!art.current || busy) return
+        const note = begin()
         setBusy(true)
         try {
             const [{ zipSync, strToU8 }, image] = await Promise.all([
@@ -144,110 +153,66 @@ export function ShareTools({
             setBusy(false)
         }
     }
+    const locked = busy || disabled
+    const copyImage = typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function"
+    const problem = message === "导出失败，请重试" || message === "无法访问剪贴板，可下载 PNG"
     return (
         <div className="share-tools">
-            <button
-                className="control"
-                title={t("复制预览链接")}
-                onClick={async () => {
-                    try {
-                        await navigator.clipboard.writeText(url)
-                        note("链接已复制")
-                    } catch {
-                        setManual(true)
-                    }
-                }}
-            >
-                <Link2 size={15} />
-                {t("复制链接")}
-            </button>
-            {typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function" && (
-                <button
-                    className="control"
-                    disabled={busy || disabled}
-                    onClick={() => void save("copy")}
-                    title={t("复制图片")}
-                >
-                    <Copy size={15} />
-                    <span>{t("复制图片")}</span>
-                </button>
-            )}
-            <button
-                className="control"
-                title={t("导出 SVG")}
-                disabled={busy || disabled}
-                onClick={() => void save("svg")}
-            >
-                <Download size={15} />
-                SVG
-            </button>
-            <button
-                className="control"
-                title="Markdown"
-                aria-expanded={expanded}
-                disabled={disabled}
-                onClick={() => expand(!expanded)}
-            >
-                MD
-            </button>
-            <button
-                className="primary"
-                title={t("下载 PNG")}
-                disabled={busy || disabled}
-                onClick={() => void save("png")}
-            >
-                <ImageDown size={16} />
-                PNG
-            </button>
-            {expanded && (
-                <div className="md-bundle">
-                    <textarea
-                        aria-label="Markdown"
-                        readOnly
-                        value={snippet}
-                        ref={code}
-                        rows={4}
-                        onFocus={(e) => e.target.select()}
-                    />
-                    <small>{t("使用相对路径，解压后将配图与 Markdown 放在同一目录。")}</small>
-                    <div>
-                        <button
-                            className="control"
-                            onClick={async () => {
-                                try {
-                                    await navigator.clipboard.writeText(snippet)
-                                    note("已复制")
-                                } catch {
-                                    code.current?.select()
-                                }
-                            }}
-                        >
-                            <Copy size={14} />
-                            {t("复制 Markdown")}
-                        </button>
-                        <button disabled={busy || disabled} className="primary" onClick={() => void bundle()}>
-                            <Download size={14} />
-                            {t("下载 Markdown 和配图")}
-                        </button>
-                    </div>
-                </div>
-            )}
-            {manual && (
-                <div className="manual-share">
-                    <input
-                        readOnly
-                        aria-label={t("预览链接")}
-                        value={url}
-                        onFocus={(e) => e.target.select()}
-                    />
-                    <button aria-label={t("收起链接")} onClick={() => setManual(false)}>
-                        <X size={15} />
-                    </button>
-                </div>
-            )}
-            {message && (
+            <ShareMenu
+                anchor={copyButton}
+                label={t("复制")}
+                icon={<Copy size={15} />}
+                items={[
+                    {
+                        label: t("复制链接"),
+                        icon: <Link2 size={16} />,
+                        run: () => void copy(url, () => setManual(url), "链接已复制"),
+                    },
+                    {
+                        label: t("复制图片"),
+                        icon: <ImageIcon size={16} />,
+                        disabled: locked || !copyImage,
+                        run: () => void save("copy"),
+                    },
+                    {
+                        label: t("复制 Markdown"),
+                        icon: <FileText size={16} />,
+                        disabled: locked,
+                        run: () => void copy(snippet, () => setManual(snippet)),
+                    },
+                ]}
+            />
+            <ShareMenu
+                anchor={downloadButton}
+                label={t("下载")}
+                primary
+                disabled={locked}
+                icon={busy ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />}
+                items={[
+                    {
+                        label: "PNG",
+                        title: t("下载 PNG"),
+                        icon: <ImageDown size={16} />,
+                        run: () => void save("png"),
+                    },
+                    {
+                        label: "SVG",
+                        title: t("导出 SVG"),
+                        icon: <FileCode2 size={16} />,
+                        run: () => void save("svg"),
+                    },
+                    {
+                        label: t("Markdown 图文包"),
+                        title: t("下载 Markdown 和配图"),
+                        icon: <FileArchive size={16} />,
+                        run: () => void bundle(),
+                    },
+                ]}
+            />
+            {manual && <ManualCopy anchor={copyButton} text={manual} close={() => setManual("")} />}
+            {message && !manual && (
                 <span className="share-status" role="status">
-                    <Check size={14} />
+                    {problem ? <AlertCircle size={14} /> : <Check size={14} />}
                     {t(message)}
                 </span>
             )}

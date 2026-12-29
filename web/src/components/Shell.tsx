@@ -21,6 +21,10 @@ import {
     RefreshCw,
     BookMarked,
     CircleDashed,
+    CircleDot,
+    CircleCheck,
+    MessagesSquare,
+    Tags,
     X,
     Menu,
     Rss,
@@ -38,8 +42,11 @@ import {
     Trash2,
     RotateCcw,
 } from "lucide-react"
+import type { Issue } from "../../../shared/api"
 import { useUI, useFields } from "../app/store"
 import { apiURL, avatarURL, gitlab, source, sources, targetPath, parseTarget, remote } from "../lib/source"
+import { useFeedback } from "../lib/clipboard"
+import { GitHubSession } from "../features/github/GitHubSession"
 import { ReadmeButton } from "./Repository"
 import { themes, type Theme, type Feed, type summary } from "../lib/model"
 import { Landscape } from "../features/appearance/Landscape"
@@ -55,21 +62,24 @@ import {
     useDesign,
 } from "../features/appearance/appearance"
 import { PictureLayer } from "../features/appearance/Picture"
-import { navigate } from "../app/router"
+import { navigate, openIssues } from "../app/router"
 import { pagePath } from "../lib/links"
 
 function Subscribe() {
     const { t } = useLocale()
     const login = useUI((s) => s.login)
-    const repo = useUI((s) => (s.feed?.project ? "" : s.repo))
-    const [copied, mark] = useState(false)
+    const issueFeed = useUI((s) => s.tab === "issues")
+    const repo = useUI((s) => (s.feed?.project || s.tab === "issues" ? "" : s.repo))
+    const { message: feedback, begin } = useFeedback()
     const url =
         location.origin +
         apiURL("rss/" + encodeURIComponent(login)) +
-        (repo ? "?repo=" + encodeURIComponent(repo) : "")
+        (issueFeed ? "?type=issues" : repo ? "?repo=" + encodeURIComponent(repo) : "")
     return (
         <Popup label={t("RSS 订阅")} className="rss" keep button={<Rss size={18} />}>
-            <strong>{t("RSS 订阅")}</strong>
+            <strong>
+                {t("RSS 订阅")} · {issueFeed ? "Issues" : gitlab ? "MR" : "PR"}
+            </strong>
             <p>
                 {login}
                 {!login.includes("/") && " · " + (repo || t("全部公开仓库"))}
@@ -78,17 +88,18 @@ function Subscribe() {
             <button
                 className="primary"
                 onClick={async () => {
+                    const show = begin()
                     try {
                         await navigator.clipboard.writeText(url)
-                        mark(true)
-                        setTimeout(() => mark(false), 1800)
+                        show("已复制")
                     } catch {
                         document.querySelector<HTMLInputElement>(".rss input")?.select()
+                        show("请手动复制")
                     }
                 }}
             >
-                {copied ? <Check size={15} /> : <Copy size={15} />}
-                {t(copied ? "已复制" : "复制订阅地址")}
+                {feedback === "已复制" ? <Check size={15} /> : <Copy size={15} />}
+                <span aria-live="polite">{t(feedback || "复制订阅地址")}</span>
             </button>
             <a href={url} target="_blank" rel="noreferrer">
                 {t("打开 RSS")} <ArrowUpRight size={14} />
@@ -119,6 +130,10 @@ export function Github() {
                 <path d="M22.8 9.5 20.5 2a.8.8 0 0 0-1.5-.1l-2.7 7H7.7L5 1.9a.8.8 0 0 0-1.5.1L1.2 9.5c-1 3-.1 5 1.8 6.5l9 6.5 9-6.5c1.9-1.5 2.8-3.5 1.8-6.5Z" />
             </svg>
         )
+    return <GitHubMark />
+}
+
+function GitHubMark() {
     return (
         <svg viewBox="0 0 24 24" fill="currentColor" width="19" height="19" aria-hidden="true">
             <path d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.79-.25.79-.56v-2.16c-3.23.7-3.91-1.37-3.91-1.37-.53-1.35-1.3-1.71-1.3-1.71-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.27 3.4.97.1-.75.41-1.27.74-1.56-2.58-.3-5.3-1.29-5.3-5.74 0-1.27.46-2.31 1.2-3.12-.12-.29-.52-1.47.12-3.08 0 0 .98-.31 3.19 1.19a11 11 0 0 1 5.81 0c2.21-1.5 3.19-1.2 3.19-1.2.64 1.62.24 2.8.12 3.1a4.49 4.49 0 0 1 1.2 3.11c0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.06.79 2.15v3.2c0 .31.2.67.8.56A11.6 11.6 0 0 0 12 .7Z" />
@@ -221,7 +236,7 @@ export function Option({
 
 function Account() {
     const { t } = useLocale()
-    const { login, load, busy, recent } = useFields("login", "load", "busy", "recent")
+    const { login, load, recent, loadingSubject } = useFields("login", "load", "recent", "loadingSubject")
     const [text, change] = useState("")
     const [open, toggle] = useState(false)
     const field = useRef<HTMLInputElement>(null)
@@ -236,13 +251,20 @@ function Account() {
         field.current?.blur()
         const value = parseTarget(name || instance.default || login, instance)
         if (!value) useUI.getState().set({ error: t("请输入用户名或 owner/repo") })
-        else if (value.instance.id !== source.id) location.assign(targetPath(value.name, value.instance))
-        else void load(value.name)
+        else {
+            const base = targetPath(value.name, value.instance)
+            const hash = typeof value.issue === "number" ? "#issue/" + value.name + "/" + value.issue : ""
+            const path = value.issue ? base + "/issues" + hash : base
+            if (value.instance.id !== source.id) location.assign(path)
+            else if (value.issue) openIssues(path)
+            else void load(value.name)
+        }
         change("")
     }
     return (
         <form
             className="account"
+            aria-busy={!!loadingSubject}
             onSubmit={(e) => {
                 e.preventDefault()
                 submit(text)
@@ -258,7 +280,7 @@ function Account() {
                 spellCheck={false}
                 aria-label={t("用户名或仓库")}
                 title={t("用户名或仓库")}
-                placeholder={open ? t("用户名或仓库") : login}
+                placeholder={open ? t("用户名或仓库") : loadingSubject || login}
                 value={text}
                 onChange={(e) => change(e.target.value)}
                 onFocus={() => toggle(true)}
@@ -270,7 +292,7 @@ function Account() {
                 }}
             />
             {text ? (
-                <button type="submit" disabled={busy} title={t("加载公开项目或账号")}>
+                <button type="submit" title={t("加载公开项目或账号")}>
                     <CornerDownLeft size={15} />
                 </button>
             ) : (
@@ -307,9 +329,17 @@ function Account() {
                     )}
                     {parsed && (
                         <button type="button" className="option selected-target" onClick={() => submit(text)}>
-                            {parsed.project ? <FolderGit2 size={16} /> : <UserRound size={16} />}
+                            {parsed.issue ? (
+                                <CircleDot size={16} />
+                            ) : parsed.project ? (
+                                <FolderGit2 size={16} />
+                            ) : (
+                                <UserRound size={16} />
+                            )}
                             <span>
-                                {t(parsed.project ? "项目" : "开发者")} · {parsed.name}
+                                {parsed.issue ? "Issues" : t(parsed.project ? "项目" : "开发者")} ·{" "}
+                                {parsed.name}
+                                {typeof parsed.issue === "number" && "#" + parsed.issue}
                             </span>
                             <CornerDownLeft size={15} />
                         </button>
@@ -345,7 +375,7 @@ function Account() {
 }
 
 function LanguageSwitch() {
-    const { t, locale } = useLocale()
+    const { t } = useLocale()
     const language = useUI((s) => s.language)
     const set = useUI((s) => s.set)
     return (
@@ -357,7 +387,7 @@ function LanguageSwitch() {
                     chosen={choice === language}
                     onClick={() => switchView(() => set({ language: choice }))}
                 >
-                    {choice === "auto" ? t("跟随浏览器") + " · " + languages[locale] : languages[choice]}
+                    {choice === "auto" ? t("跟随浏览器") : languages[choice]}
                 </Option>
             ))}
         </Popup>
@@ -509,7 +539,7 @@ function Appearance() {
                 aria-checked={descriptions}
                 onClick={() => switchView(() => set({ descriptions: !descriptions }), "cards")}
             >
-                {t("显示摘要")}
+                {t("摘要")}
                 <i />
             </button>
             <button
@@ -518,7 +548,7 @@ function Appearance() {
                 aria-checked={labels}
                 onClick={() => switchView(() => set({ labels: !labels }), "cards")}
             >
-                {t("显示标签")}
+                {t("标签")}
                 <i />
             </button>
             <a className="credits" href="/licenses" target="_blank" rel="noreferrer">
@@ -533,6 +563,7 @@ const tabs = [
     ["stats", "统计分析", ChartNoAxesCombined],
     ["stars", "Star 图", Star],
     ["timeline", "时间轴", GitBranch],
+    ["issues", "Issues", CircleDot],
 ] as const
 
 export const Header = memo(function Header() {
@@ -546,6 +577,7 @@ export const Header = memo(function Header() {
         "syncView",
     )
     const select = navigate
+    const sourceLabel = t("在 {site} 查看 Gitumi 源码", { site: "GitHub" })
     const links = tabs.map(([page, label, Icon]) => (
         <a
             key={page}
@@ -571,10 +603,18 @@ export const Header = memo(function Header() {
                     <Account />
                     <button
                         aria-label={t("同步 GitHub")}
-                        title={feed ? t("上次同步于 {time}", { time: date(feed.at) }) : t("同步 GitHub")}
+                        title={
+                            feed?.id && tab !== "issues"
+                                ? t("上次同步于 {time}", { time: date(feed.at) })
+                                : t("同步 GitHub")
+                        }
                         disabled={busy}
                         className="refresh"
-                        onClick={() => void load(login, "sync")}
+                        onClick={() =>
+                            tab === "issues"
+                                ? useUI.setState((s) => ({ issueRefresh: s.issueRefresh + 1 }))
+                                : void load(login, "sync")
+                        }
                     >
                         <RefreshCw size={17} className={busy ? "spin" : ""} />
                     </button>
@@ -582,6 +622,17 @@ export const Header = memo(function Header() {
                     <LanguageSwitch />
                     <i />
                     <Appearance />
+                    <GitHubSession />
+                    <a
+                        className="control source-link"
+                        href="https://github.com/im10furry-zh/gitumi"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={sourceLabel}
+                        title={sourceLabel}
+                    >
+                        <GitHubMark />
+                    </a>
                     <Popup className="mobile-menu" label={t("导航菜单")} button={<Menu size={20} />}>
                         {links}
                     </Popup>
@@ -591,31 +642,47 @@ export const Header = memo(function Header() {
     )
 })
 
+function issueMetrics(rows: Issue[], project: boolean) {
+    const open = rows.filter((row) => row.state === "open").length
+    const participants = new Set(rows.map((row) => (project ? row.author : row.repo)))
+    return [
+        ["Issues", rows.length, CircleDot, "total"],
+        ["进行中", open, CircleDot, "open"],
+        ["已关闭", rows.length - open, CircleCheck, "closed"],
+        ["评论数", rows.reduce((n, row) => n + row.comments, 0), MessagesSquare, "merged"],
+        ["标签", new Set(rows.flatMap((row) => row.labels)).size, Tags, "rate"],
+        [project ? "提问者" : "相关仓库", participants.size, project ? Users : BookMarked, "repo"],
+    ] as const
+}
+
 export const Profile = memo(function Profile({
     feed,
     stats,
-}: {
-    feed: Feed
-    stats: ReturnType<typeof summary>
-}) {
+    issues,
+}: { feed: Feed } & (
+    | { stats: ReturnType<typeof summary>; issues?: never }
+    | { issues: Issue[]; stats?: never }
+)) {
     const theme = useTheme()
     const { t, num } = useLocale()
     const { login, bio } = feed.user
     const project = feed.project
     const cover = useDesign((s) => s.active?.design.cover)
-    const metrics = [
-        [feed.partial ? "已加载 PR" : "PR 总数", stats.all, GitPullRequest, "total"],
-        ["进行中", stats.open, GitPullRequest, "open"],
-        ["已合并", stats.merged, GitMerge, "merged"],
-        ["已关闭", stats.closed, GitPullRequestClosed, "closed"],
-        ["合并率", stats.ratio, CircleDashed, "rate"],
-        [
-            project ? "贡献者" : "贡献仓库",
-            project ? stats.authors : stats.repos.length,
-            project ? Users : BookMarked,
-            "repo",
-        ],
-    ] as const
+    const metrics = issues
+        ? issueMetrics(issues, login.includes("/"))
+        : ([
+              [feed.partial ? "已加载 PR" : "PR 总数", stats.all, GitPullRequest, "total"],
+              ["进行中", stats.open, GitPullRequest, "open"],
+              ["已合并", stats.merged, GitMerge, "merged"],
+              ["已关闭", stats.closed, GitPullRequestClosed, "closed"],
+              ["合并率", stats.ratio, CircleDashed, "rate"],
+              [
+                  project ? "贡献者" : "贡献仓库",
+                  project ? stats.authors : stats.repos.length,
+                  project ? Users : BookMarked,
+                  "repo",
+              ],
+          ] as const)
     return (
         <section className={"profile" + (cover ? " custom-cover" : "")}>
             {cover ? <PictureLayer slot="cover" value={cover} /> : <Landscape theme={theme} />}
@@ -654,7 +721,10 @@ export const Profile = memo(function Profile({
             </div>
             <div className="metrics">
                 {metrics.map(([label, value, Icon, style]) => (
-                    <div key={label} title={t(style === "rate" ? "当前范围内，已合并数 ÷ PR 总数" : label)}>
+                    <div
+                        key={label}
+                        title={t(!issues && style === "rate" ? "当前范围内，已合并数 ÷ PR 总数" : label)}
+                    >
                         <div>
                             <Icon className={style} size={16} />
                             {t(label)}
@@ -670,6 +740,7 @@ export const Profile = memo(function Profile({
 export function Notice() {
     const { t, date, locale, issue } = useLocale()
     const { feed, error, retryAt, set } = useFields("feed", "error", "retryAt", "set")
+    const issues = useUI((s) => s.tab === "issues")
     if (error)
         return (
             <aside>
@@ -683,7 +754,7 @@ export function Notice() {
                 </button>
             </aside>
         )
-    if (!feed) return null
+    if (!feed || issues) return null
     if (feed.warning)
         return (
             <aside>

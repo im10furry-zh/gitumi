@@ -118,6 +118,7 @@ export function routeFor(url: URL): Route {
 }
 
 export type Route =
+    | { tab: "issues" }
     | { tab: "stars"; chart: StarChart }
     | { tab: "stats"; contributions?: "owned" | "external" }
     | { tab: "timeline"; sync?: boolean }
@@ -132,6 +133,7 @@ export function parseHash(hash: string): Route {
     } catch {
         return { tab: "flow" }
     }
+    if (raw === "issues" || raw.startsWith("issue/")) return { tab: "issues" }
     if (raw === "stats") {
         const scope = params.get("scope")
         return scope === "external" || scope === "owned"

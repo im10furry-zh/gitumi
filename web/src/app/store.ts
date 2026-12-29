@@ -5,17 +5,28 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { apiURL, gitlab, parseTarget, storageSuffix } from "../lib/source"
+import { parseTarget, storageSuffix } from "../lib/source"
+import {
+    api,
+    cachedFeed,
+    feedPath,
+    rememberFeed,
+    onRequestReset,
+    RequestError,
+    type LoadMode,
+} from "../lib/requests"
+import { canPreload, Changes, knownChanges } from "../lib/changes"
+export { api } from "../lib/requests"
 import { create } from "zustand"
 import { useShallow } from "zustand/react/shallow"
 import { persist } from "zustand/middleware"
 import { initialChart, defaultChart, pagePath, routeLogin, type StarChart } from "../lib/links"
 import type { Preference } from "../i18n"
 import {
+    keyFor,
     matchesSelection,
     rangeDefaults,
     type RangeOptions,
-    keyFor,
     type Diff,
     type Feed,
     type PR,
@@ -48,6 +59,7 @@ export interface Settings {
 }
 
 interface UI extends Settings {
+    issueRefresh: number
     syncView: boolean
     contributions: "external" | "owned" | "auto"
     chart: StarChart
@@ -60,34 +72,28 @@ interface UI extends Settings {
     days: number
     feed: Feed | null
     busy: boolean
+    loadingSubject?: string
     error: string
     retryAt?: number
     failedSubject?: string
     selected: PR | null
     set: (x: Partial<UI>) => void
     reset: () => void
-    load: (name: string, mode?: "cache" | "sync" | "more") => Promise<void>
+    load: (name: string, mode?: LoadMode) => Promise<void>
 }
 
-class RequestError extends Error {
-    retryAt?: number
-    constructor(message: string, at?: number) {
-        super(message)
-        this.retryAt = at
-    }
+let active: { path: string; controller: AbortController; result: Promise<void> } | undefined
+export function cancelNavigation() {
+    if (!active) return
+    active.controller.abort()
+    active = undefined
+    useUI.setState({ busy: false, loadingSubject: undefined })
 }
-export async function api<T>(url: string, signal?: AbortSignal): Promise<T> {
-    const r = await fetch(apiURL(url), { signal })
-    const data = await r.json()
-    if (!r.ok) throw new RequestError(data.error || "请求失败，请稍后重试", data.retryAt)
-    return data
-}
-
-let serial = 0
 export const useUI = create<UI>()(
     persist(
         (set, get) => ({
             ...defaults,
+            issueRefresh: 0,
             designID: "",
             tab: "flow",
             syncView: false,
@@ -107,69 +113,96 @@ export const useUI = create<UI>()(
             selected: null,
             set,
             reset: () => set(defaults),
-            load: async (name, mode = "cache") => {
-                const login = name.trim().replace(/^@/, "")
-                if (!parseTarget(login)) {
+            load: (name, mode = "cache") => {
+                const target = parseTarget(name)
+                if (!target) {
+                    cancelNavigation()
                     set({ error: "请输入用户名或 owner/repo" })
-                    return
+                    return Promise.resolve()
                 }
-                const request = ++serial
+                const login = target.name
                 const prev = get()
-                set({ busy: true, error: "", retryAt: undefined, failedSubject: undefined })
-                try {
-                    const suffix = mode === "more" ? "?more=1" : mode === "sync" ? "?refresh=1" : ""
-                    const feed = await api<Feed>("feed/" + encodeURIComponent(login) + suffix)
-                    if (request !== serial) return
-                    const user = feed.user.login
-                    useDiff.setState({ data: feed.changes, paused: false })
-                    const change = prev.login !== user
-                    if (
-                        prev.feed &&
-                        change &&
-                        routeLogin(new URL(location.href))?.toLowerCase() !== user.toLowerCase()
-                    )
-                        history.pushState(null, "", pagePath(user))
-                    const selected = get().selected
-                    const recent = [user, ...prev.recent.filter((x) => x !== user)].slice(0, 6)
-                    set({
-                        feed,
-                        recent,
-                        login: user,
-                        busy: false,
-                        selected:
-                            change || !selected
-                                ? null
-                                : (feed.items.find(
-                                      (p) => p.repo === selected.repo && p.number === selected.number,
-                                  ) ?? null),
-                        ...(change || !prev.feed
-                            ? {
-                                  ...defaults,
-                                  tab: "flow",
-                                  chart: defaultChart(user),
-                                  contributions: "auto",
-                                  syncView: false,
-                              }
-                            : {}),
-                        ...(prev.repo && !feed.items.some((p) => matchesSelection(p, prev.repo))
-                            ? { repo: "" }
-                            : {}),
-                    })
-                    if (change) window.scrollTo(0, 0)
-                    if (mode === "cache" && Date.now() - Date.parse(feed.at) > 900000)
-                        void get().load(user, "sync")
-                } catch (e) {
-                    if (request === serial)
+                const path = feedPath(login, mode, prev.feed)
+                if (active?.path === path) return active.result
+                active?.controller.abort()
+                const controller = new AbortController()
+                const cached = mode === "cache" ? cachedFeed(login) : undefined
+                const request = cached ? Promise.resolve(cached) : api<Feed>(path, controller.signal)
+                if (prev.login.toLowerCase() !== login.toLowerCase()) details.cancel()
+                set({
+                    busy: !cached,
+                    loadingSubject: cached ? undefined : login,
+                    error: "",
+                    retryAt: undefined,
+                    failedSubject: undefined,
+                })
+                const result = request
+                    .then((feed) => {
+                        if (controller.signal.aborted) return
+                        const user = feed.user.login
+                        if (!cached) rememberFeed(feed)
+                        setCurrentChanges(feed)
+                        const change = prev.login !== user
+                        if (
+                            prev.feed &&
+                            change &&
+                            routeLogin(new URL(location.href))?.toLowerCase() !== user.toLowerCase()
+                        )
+                            history.pushState(null, "", pagePath(user))
+                        const selected = get().selected
+                        const recent = [user, ...prev.recent.filter((x) => x !== user)].slice(0, 6)
                         set({
+                            feed,
+                            recent,
+                            login: user,
                             busy: false,
-                            retryAt: e instanceof RequestError ? e.retryAt : undefined,
-                            failedSubject: login,
-                            error:
-                                e instanceof Error && !(e instanceof TypeError)
-                                    ? e.message
-                                    : "无法连接服务，请稍后重试",
+                            loadingSubject: undefined,
+                            selected:
+                                change || !selected
+                                    ? null
+                                    : (feed.items.find(
+                                          (p) => p.repo === selected.repo && p.number === selected.number,
+                                      ) ?? null),
+                            ...(change || !prev.feed
+                                ? {
+                                      ...defaults,
+                                      tab: "flow",
+                                      chart: defaultChart(user),
+                                      contributions: "auto",
+                                      syncView: false,
+                                  }
+                                : {}),
+                            ...(prev.repo && !feed.items.some((p) => matchesSelection(p, prev.repo))
+                                ? { repo: "" }
+                                : {}),
                         })
-                }
+                        if (change) window.scrollTo(0, 0)
+                        if (
+                            mode === "cache" &&
+                            !feed.warning &&
+                            !feed.retryAt &&
+                            Date.now() - Date.parse(feed.at) > 900000
+                        )
+                            void get().load(user, "sync")
+                    })
+                    .catch((e: unknown) => {
+                        if (!controller.signal.aborted)
+                            set({
+                                busy: false,
+                                loadingSubject: undefined,
+                                retryAt: e instanceof RequestError ? e.retryAt : undefined,
+                                failedSubject: login,
+                                error:
+                                    e instanceof Error && !(e instanceof TypeError)
+                                        ? e.message
+                                        : "无法连接服务，请稍后重试",
+                            })
+                    })
+                    .finally(() => {
+                        if (active?.controller === controller) active = undefined
+                    })
+                active = { path, controller, result }
+                return result
             },
         }),
         {
@@ -211,80 +244,66 @@ export function useFields<K extends keyof UI>(...keys: K[]) {
     )
 }
 
-// Keep detail requests outside persisted UI state. Only the subscribing cards repaint.
+// Only subscribers to the current PR or a change-based sort repaint.
 type Cache = {
     data: Record<string, Diff>
-    paused: boolean
-    fetch: (p: PR, feed: Feed, preview?: boolean) => void
+    pausedUntil: number
+    loading: boolean
 }
-let queue = Promise.resolve()
-const pending = new Set<string>()
-const tried = new WeakSet<PR>()
-const watchers = new WeakMap<PR, number>()
-// Scrolling a large project must not drain the detail API. Enrich on
-// demand after the first few cards. Sorting by changes is an explicit request.
-export const canPreload = (p: PR, feed: Feed) =>
-    !gitlab && feed.items.slice(0, feed.limit ? 2 : feed.project ? 3 : 6).includes(p)
-export function watchPreview(p: PR, feed: Feed) {
-    watchers.set(p, (watchers.get(p) ?? 0) + 1)
-    useDiff.getState().fetch(p, feed, true)
+export const useDiff = create<Cache>(() => ({ data: {}, pausedUntil: 0, loading: false }))
+const details = new Changes({
+    read: (key) => useDiff.getState().data[key],
+    write: (key, value) => useDiff.setState((s) => ({ data: { ...s.data, [key]: value } })),
+    pause: (pausedUntil) => useDiff.setState({ pausedUntil }),
+})
+
+onRequestReset(() => {
+    cancelNavigation()
+    details.reset()
+    useDiff.setState({ data: {}, loading: false })
+})
+
+export function setCurrentChanges(feed: Feed) {
+    details.cancel()
+    useDiff.setState({ data: knownChanges(feed), loading: false })
+}
+
+export function watchPreview(p: PR, feed: Feed, detail = false) {
+    if (detail) {
+        void details.detail(feed, p)
+        return
+    }
+    if (!canPreload(p, feed)) return
+    const key = keyFor(p)
+    if (useDiff.getState().data[key]) return
+    let visible = true
+    const timer = window.setTimeout(() => {
+        void details.enqueue(feed, [p], () => {
+            const ui = useUI.getState()
+            return (
+                visible &&
+                ui.feed === feed &&
+                !ui.busy &&
+                !ui.selected &&
+                ui.tab === "flow" &&
+                !document.hidden
+            )
+        })
+    }, 180)
     return () => {
-        watchers.set(p, Math.max(0, (watchers.get(p) ?? 0) - 1))
+        visible = false
+        window.clearTimeout(timer)
     }
 }
-let resume = 0
-export const useDiff = create<Cache>((set, get) => ({
-    data: {},
-    paused: false,
-    fetch: (p, feed, preview = false) => {
-        const key = keyFor(p)
-        const id = feed.user.login + "/" + feed.id + "/" + key + (preview ? "?preview" : "")
-        const existing = get().data[key] ?? feed.changes[key]
-        if (!feed.items.includes(p) || pending.has(id)) return
-        if (
-            existing &&
-            (gitlab || !preview || tried.has(p) || (existing.review_count != null && existing.languages))
-        )
-            return
-        if (Date.now() < resume) {
-            if (!get().paused) set({ paused: true })
-            return
-        }
-        pending.add(id)
-        queue = queue.then(async () => {
-            try {
-                if (useUI.getState().feed !== feed || Date.now() < resume) return
-                if (preview && !watchers.get(p)) return
-                if (!preview && get().data[key]) return
-                if (preview) tried.add(p)
-                const r = await fetch(
-                    apiURL(
-                        `diff/${encodeURIComponent(feed.user.login)}/${feed.id}?key=${encodeURIComponent(key)}${preview ? "&preview=1" : ""}`,
-                    ),
-                )
-                if (r.status === 429) {
-                    const wait = Math.max(1000, (Number(r.headers.get("Retry-After")) || 60) * 1000 + 1000)
-                    resume = Date.now() + wait
-                    tried.delete(p)
-                    set({ paused: true })
-                    window.setTimeout(() => {
-                        if (Date.now() < resume) return
-                        set({ paused: false })
-                        const live = useUI.getState().feed
-                        if (live)
-                            for (const item of live.items)
-                                if (watchers.get(item)) get().fetch(item, live, true)
-                    }, wait)
-                }
-                if (!r.ok || r.status === 204) return
-                const d = await r.json()
-                if (useUI.getState().feed === feed)
-                    set((s) => ({ data: { ...s.data, [key]: d }, paused: false }))
-            } catch {
-                resume = Date.now() + 30000
-            } finally {
-                pending.delete(id)
-            }
+let batch = 0
+export function loadDetails(feed: Feed, items: PR[], current?: () => boolean) {
+    const status = useDiff.getState()
+    if ((status.loading && !current) || status.pausedUntil || !items.length) return
+    const id = ++batch
+    useDiff.setState({ loading: true })
+    void details
+        .enqueue(feed, items, () => id === batch && useUI.getState().feed === feed && (!current || current()))
+        .finally(() => {
+            if (id === batch && useUI.getState().feed === feed) useDiff.setState({ loading: false })
         })
-    },
-}))
+}

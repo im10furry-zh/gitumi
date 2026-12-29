@@ -66,6 +66,29 @@ test("account, GitHub project, and registered nested GitLab project", () => {
         assert.equal(parseTarget(input, github, instances), null)
     assert.equal(validProject("team/./a", true), false)
 })
+test("the account bar accepts issue links and shorthand on registered sources", () => {
+    const expected = { name: "org/app", project: true, instance: github, issue: 14 }
+    for (const input of [
+        "org/app#14",
+        "github.com/org/app/issues/14",
+        "https://github.com/org/app/issues/14#issuecomment-2",
+    ])
+        assert.deepEqual(parseTarget(input), expected)
+    assert.equal(parseTarget("https://github.com/org/app/issues/?state=open").issue, "list")
+    for (const kind of ["issues", "work_items"]) {
+        const target = parseTarget(
+            "https://git.example.test/gitlab/org/team/app/-/" + kind + "/12",
+            github,
+            instances,
+        )
+        assert.deepEqual(target, { name: "org/team/app", project: true, instance: lab, issue: 12 })
+    }
+    assert.equal(parseTarget("https://other.example.test/org/app/issues/2", github, instances), null)
+    assert.equal(parseTarget("org/app#0"), null)
+    assert.equal(parseTarget("org/app#2147483648"), null)
+    assert.equal(parseTarget("org#12"), null)
+})
+
 test("project page and its details preserve the repository as subject", () => {
     const page = new URL("https://example.test/r/org/project/stats?scope=external")
     assert.equal(routeLogin(page), "org/project")

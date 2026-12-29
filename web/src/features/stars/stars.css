@@ -32,7 +32,7 @@
     margin-top: 8px;
     font-size: 13px;
 }
-.studio-title .share-tools button {
+.studio-title .share-tools > button {
     height: 39px;
     font-size: 13px;
     padding: 0 14px;
@@ -318,7 +318,7 @@
     .studio-grid .panel {
         width: 100%;
     }
-    .studio-title .share-tools button {
+    .studio-title .share-tools > button {
         padding: 0 8px;
     }
     .repo-series {
@@ -357,7 +357,7 @@
         width: 100%;
         justify-content: space-between;
     }
-    .studio-title .share-tools button {
+    .studio-title .share-tools > button {
         height: 35px;
         font-size: 12px;
         padding: 0 7px;

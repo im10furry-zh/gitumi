@@ -316,3 +316,105 @@ nav a:hover,
         transition: fill-opacity 0.3s ease-in-out;
     }
 }
+@keyframes menu-in {
+    from {
+        opacity: 0;
+        translate: 0 -4px;
+        scale: 0.99;
+    }
+    to {
+        opacity: 1;
+        translate: 0;
+        scale: 1;
+    }
+}
+@keyframes menu-out {
+    to {
+        opacity: 0;
+        translate: 0 -3px;
+        scale: 0.99;
+    }
+}
+@keyframes account-loading {
+    from {
+        translate: -100% 0;
+    }
+    to {
+        translate: 320% 0;
+    }
+}
+@keyframes confirm-tick {
+    from {
+        stroke-dashoffset: 24;
+        opacity: 0.5;
+    }
+    to {
+        stroke-dashoffset: 0;
+        opacity: 1;
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .app[data-motion="on"] .menu {
+        transform-origin: top right;
+        animation: menu-in 175ms cubic-bezier(0.16, 0.85, 0.25, 1) both;
+    }
+    .app[data-motion="on"] .mobile-menu .menu {
+        transform-origin: top left;
+    }
+    .app[data-motion="on"] .menu[data-closing] {
+        animation: menu-out 125ms ease-in both;
+    }
+    .app[data-motion="on"] .account[aria-busy="true"]::after {
+        content: "";
+        position: absolute;
+        bottom: 0;
+        left: 6%;
+        width: 25%;
+        height: 2px;
+        opacity: 0;
+        background: linear-gradient(to right, transparent, var(--accent), transparent);
+        animation:
+            account-loading 1050ms 160ms ease-in-out infinite,
+            fade-in 180ms 160ms forwards;
+    }
+    .app[data-motion="on"] .tools :is(.source-link, .github-signin, .control) svg {
+        transition:
+            rotate 0.2s ease,
+            scale 0.2s ease;
+    }
+    .app[data-motion="on"] :is(.tools, .tabs, .axis-mode, .share-tools) :is(button, a):active:not(:disabled) {
+        scale: 0.97;
+    }
+    .app[data-motion="on"] :is(.tools, .tabs, .axis-mode, .share-tools) :is(button, a) {
+        transition-property: background-color, border-color, color, scale;
+        transition-duration: 0.17s;
+    }
+    .app[data-motion="on"] :is(.tools, .copy-status, .dialog-actions, .share-tools) .lucide-check {
+        stroke-dasharray: 24;
+        animation: confirm-tick 0.25s ease-out;
+    }
+    .app[data-motion="on"] .tools .control[aria-expanded="true"] .lucide-chevron-down {
+        rotate: 180deg;
+    }
+    @media (hover: hover) {
+        .app[data-motion="on"] .tools .source-link:hover svg {
+            scale: 1.09;
+            rotate: -7deg;
+        }
+        .app[data-motion="on"] .tools .github-signin:hover svg {
+            scale: 1.08;
+        }
+        .app[data-motion="on"] .tools .refresh:not(:disabled):hover svg {
+            rotate: 30deg;
+        }
+        .app[data-motion="on"] .tools .refresh svg {
+            transition: rotate 0.24s ease;
+        }
+        .app[data-motion="on"] :is(.card-details, .impact-detail-head) a svg {
+            transition: translate 0.18s ease;
+        }
+        .app[data-motion="on"] :is(.card-details, .impact-detail-head) a[target]:hover svg {
+            translate: 1px -1px;
+        }
+    }
+}

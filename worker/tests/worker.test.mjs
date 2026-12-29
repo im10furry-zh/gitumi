@@ -10,7 +10,7 @@ import assert from "node:assert/strict"
 import { Miniflare, convertV4MiniflareOptions } from "miniflare"
 import worker from "../src/index.ts"
 import { Store } from "../src/store.ts"
-import { ghPoints } from "../src/stars.ts"
+import { ghPoints } from "../../shared/data/stars.ts"
 
 const runtime = new Miniflare(
     convertV4MiniflareOptions({

@@ -10,6 +10,8 @@ services:
       GITUMI_USER: ${GITUMI_USER:-im10furry-zh}
       GITUMI_PUBLIC_URL: ${GITUMI_PUBLIC_URL:-}
       GITUMI_TOKEN: ${GITUMI_TOKEN:-}
+      GITUMI_OAUTH_CLIENT_ID: ${GITUMI_OAUTH_CLIENT_ID:-}
+      GITUMI_OAUTH_CLIENT_SECRET: ${GITUMI_OAUTH_CLIENT_SECRET:-}
     volumes:
       - gitumi:/data
     read_only: true

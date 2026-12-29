@@ -1,0 +1,250 @@
+/* Gitumi
+ * Copyright (c) 2026 Gitumi contributors
+ *
+ *   This file is distributed under the MIT License.
+ *   See the LICENSE file in the project root for details.
+ */
+
+import type { Issue, IssuePage } from "../api.ts"
+import { validAccount, validProject } from "../source.ts"
+import { ApiError, validBot, type Platform } from "./client.ts"
+import { labPaging, pageSize } from "./pagination.ts"
+import { project, type Entry } from "./providers.ts"
+
+type RawIssue = Entry & {
+    hidden?: boolean
+    internal?: boolean
+    issue_type?: string
+    private?: boolean
+    visibility?: string
+}
+type Search = { items: RawIssue[]; total_count?: number; incomplete_results?: boolean }
+const ttl = 300
+const maxPage = 10
+const preview = 1200
+const absent = () => new ApiError("未找到对应的 Issue", 404)
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+// The GitHub issue endpoint also returns PRs. Verify the actual response
+// belongs to this user or repository before allowing it into the cache.
+function normalize(api: Platform, name: string, row: RawIssue, full: boolean): Issue | undefined {
+    const number = api.lab ? row.iid : row.number
+    if (
+        !number ||
+        number < 1 ||
+        !Number.isSafeInteger(number) ||
+        row.pull_request ||
+        row.hidden ||
+        row.confidential ||
+        row.internal ||
+        row.private ||
+        row.repository?.private ||
+        (row.repository?.visibility && row.repository.visibility !== "public") ||
+        (row.visibility && row.visibility !== "public") ||
+        (row.issue_type && row.issue_type !== "issue") ||
+        !Number.isFinite(Date.parse(row.created_at)) ||
+        !Number.isFinite(Date.parse(row.updated_at)) ||
+        !["opened", "open", "closed"].includes(row.state)
+    )
+        return
+    const author = api.lab ? row.author?.username : row.user?.login
+    if (!author || (!validAccount(author, api.lab) && (api.lab || !validBot(author)))) return
+    const root = api.lab ? api.source.url + "/" : "https://api.github.com/repos/"
+    const source = api.lab ? row.web_url : row.repository_url
+    if (!source?.startsWith(root)) return
+    const path = source.slice(root.length)
+    const boundary = api.lab ? path.lastIndexOf("/-/") : path.length
+    // Recent GitLab versions also expose issues as work items.
+    if (api.lab && !["/-/issues/" + number, "/-/work_items/" + number].includes(path.slice(boundary))) return
+    const repo = path.slice(0, boundary)
+    if (!validProject(repo, api.lab)) return
+    if (!same(name.includes("/") ? repo : author, name)) return
+    const body = (api.lab ? row.description : row.body) ?? ""
+    const long = !full && body.length > preview
+    return {
+        author,
+        repo,
+        number,
+        title: row.title,
+        state: row.state === "closed" ? "closed" : "open",
+        body: long ? body.slice(0, preview - 1).replace(/[\uD800-\uDBFF]$/, "") + "…" : body,
+        long,
+        comments: (api.lab ? row.user_notes_count : row.comments) ?? 0,
+        labels: (row.labels ?? []).map((label) => (typeof label === "string" ? label : label.name)),
+        created: row.created_at,
+        updated: row.updated_at,
+        closed: row.closed_at ?? "",
+    }
+}
+
+type UserIssue = {
+    iid: string
+    title: string
+    description?: string
+    state: string
+    type: string
+    webUrl: string
+    confidential: boolean
+    author: { username: string }
+    createdAt: string
+    updatedAt: string
+    closedAt?: string
+    userNotesCount: number
+    labels?: { nodes: { title: string }[] }
+}
+type Connection = { nodes: UserIssue[]; pageInfo: { endCursor?: string; hasNextPage: boolean } }
+
+// GitLab.com rejects scope=all on the instance-wide REST endpoint. The
+// author-filtered GraphQL connection supports anonymous, cursor-based reads.
+async function gitlabCom(api: Platform, name: string, page: number) {
+    const key = "issues:cursor:" + name.toLowerCase() + ":"
+    let after = page > 1 ? await api.store.get<string>(key + page) : undefined
+    // A directly linked page can outlive its cached cursor. Recover the
+    // missing offsets with pageInfo alone; never fetch other pages' bodies.
+    for (let i = after ? page : 1; i <= page; i++) {
+        const fields =
+            i === page
+                ? `nodes {
+            iid title description state type webUrl confidential author { username }
+            createdAt closedAt updatedAt userNotesCount labels(first:10) { nodes { title } }
+        }`
+                : ""
+        const response = await api.request("", {
+            query: `query AuthoredIssues($user:String!, $cursor:String) {
+                issues(authorUsername:$user, confidential:false, first:100, after:$cursor) {
+                    ${fields} pageInfo { endCursor hasNextPage }
+                }
+            }`,
+            variables: { user: name, cursor: after ?? null },
+        })
+        const result = await response.json<{ data?: { issues?: Connection }; errors?: unknown[] }>()
+        const data = result.data?.issues
+        if (result.errors?.length || !data?.pageInfo) throw new ApiError("请求失败，请稍后重试")
+        const { endCursor, hasNextPage } = data.pageInfo
+        if (hasNextPage) {
+            if (!endCursor || after === endCursor) throw new ApiError("请求失败，请稍后重试")
+            after = endCursor
+            if (i < maxPage) await api.store.put(key + (i + 1), after, ttl)
+        } else if (i !== page) return { rows: [], next: false }
+        if (i === page) {
+            const rows: RawIssue[] = data.nodes.map((n) => ({
+                iid: Number(n.iid),
+                title: n.title,
+                description: n.description,
+                state: n.state.toLowerCase(),
+                issue_type: n.type?.toLowerCase() || "unknown",
+                web_url: n.webUrl,
+                confidential: n.confidential,
+                author: n.author,
+                created_at: n.createdAt,
+                updated_at: n.updatedAt,
+                closed_at: n.closedAt,
+                user_notes_count: n.userNotesCount,
+                labels: n.labels?.nodes.map((l) => l.title),
+            }))
+            return { rows, next: hasNextPage }
+        }
+    }
+    throw new ApiError("无效的页码", 400)
+}
+
+async function list(api: Platform, name: string, page: number): Promise<IssuePage> {
+    const repo = name.includes("/")
+    const pagination = "&per_page=" + pageSize + "&page=" + page
+    let rows: RawIssue[],
+        next: boolean,
+        total: number | undefined,
+        incomplete = false
+    if (api.lab && !repo && api.source.url === "https://gitlab.com") {
+        const connection = await gitlabCom(api, name, page)
+        rows = connection.rows
+        next = connection.next
+    } else if (api.lab) {
+        if (repo) await project(api, name)
+        const path = repo
+            ? "/projects/" + encodeURIComponent(name) + "/issues?"
+            : "/issues?author_username=" + encodeURIComponent(name) + "&"
+        const response = await api.request(
+            path +
+                "scope=all&state=all&confidential=false&issue_type=issue&order_by=created_at&sort=desc" +
+                pagination,
+        )
+        rows = await response.json<RawIssue[]>()
+        const paging = labPaging(response.headers, page, rows.length)
+        total = paging.total
+        next = paging.next
+    } else {
+        const q = encodeURIComponent((repo ? "repo:" : "author:") + name + " is:issue is:public")
+        const result = await api.json<Search>(
+            "/search/issues?q=" + q + "&sort=created&order=desc" + pagination,
+        )
+        rows = result.items
+        total = result.total_count
+        incomplete = !!result.incomplete_results
+        next = !incomplete && (total === undefined ? rows.length === pageSize : total > page * pageSize)
+    }
+    const seen = new Set<string>(),
+        items: Issue[] = []
+    for (const row of rows.slice(0, pageSize)) {
+        const issue = normalize(api, name, row, false)
+        if (!issue) continue
+        const id = issue.repo.toLowerCase() + "#" + issue.number
+        if (seen.has(id)) continue
+        seen.add(id)
+        items.push(issue)
+    }
+    items.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || b.number - a.number)
+    if (items.length !== rows.length) total = page === 1 && !next ? items.length : undefined
+    const hasMore = next && page < maxPage
+    return {
+        items,
+        page,
+        total,
+        hasMore,
+        at: new Date().toISOString(),
+        partial: incomplete || (next && !hasMore) || items.length !== rows.length,
+    }
+}
+
+async function detail(api: Platform, name: string, repo: string, number: number): Promise<IssuePage> {
+    const path = api.lab ? "/projects/" + encodeURIComponent(repo) : "/repos/" + repo
+    const row = await api.json<RawIssue>(path + "/issues/" + number)
+    const issue = normalize(api, name, row, true)
+    if (!issue || !same(issue.repo, repo) || issue.number !== number) throw absent()
+    return { items: [issue], page: 1, total: 1, hasMore: false, at: new Date().toISOString() }
+}
+
+export async function issues(api: Platform, name: string, params: URLSearchParams): Promise<IssuePage> {
+    if (!validAccount(name, api.lab) && !validProject(name, api.lab))
+        throw new ApiError("请输入用户名或 owner/repo", 400)
+    const rawPage = params.get("page") ?? "1"
+    if (!/^(?:[1-9]|10)$/.test(rawPage)) throw new ApiError("无效的页码", 400)
+    const page = Number(rawPage)
+    const repo = params.get("repo"),
+        number = params.get("number")
+    if (repo !== null || number !== null) {
+        if (!repo || !validProject(repo, api.lab)) throw new ApiError("仓库名称无效", 400)
+        if (!number || !/^[1-9]\d{0,9}$/.test(number) || Number(number) > 2147483647)
+            throw new ApiError("Issue 编号无效", 400)
+        if (page !== 1 || (name.includes("/") && !same(name, repo))) throw new ApiError("Issue 参数无效", 400)
+    }
+
+    const scope = repo ? "detail:" + repo + ":" + number : "page:" + page
+    const key = "issues:" + name.toLowerCase() + ":" + scope.toLowerCase()
+    let failure: ApiError | undefined
+    const result = await api.cached(
+        key,
+        async () => {
+            try {
+                return await (repo ? detail(api, name, repo, Number(number)) : list(api, name, page))
+            } catch (error) {
+                if (error instanceof ApiError) failure = error
+                throw error
+            }
+        },
+        ttl,
+    )
+    if (failure || Date.now() - Date.parse(result.at) > ttl * 1000)
+        return { ...result, warning: failure?.message ?? "当前显示缓存数据", retryAt: failure?.retryAt }
+    return result
+}

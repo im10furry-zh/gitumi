@@ -6,6 +6,10 @@
  */
 
 import { github, validAccount, validProject, type Instance } from "../../shared/source.ts"
+import { ApiError } from "../../shared/data/client.ts"
+import { Budget } from "../../shared/data/limits.ts"
+import { together } from "./cache.ts"
+export { ApiError, validBot, nowSeconds } from "../../shared/data/client.ts"
 import { Store } from "./store.ts"
 
 export interface Env {
@@ -13,6 +17,8 @@ export interface Env {
     ASSETS: Fetcher
     GITUMI_USER?: string
     GITUMI_TOKEN?: string
+    GITUMI_OAUTH_CLIENT_ID?: string
+    GITUMI_OAUTH_CLIENT_SECRET?: string
     GITUMI_GITLAB_URL?: string
     GITUMI_GITLAB_DEFAULT?: string
     GITUMI_THEME?: string
@@ -40,20 +46,7 @@ export function instances(env: Env) {
     return list
 }
 
-export class ApiError extends Error {
-    status: number
-    retryAt?: number
-    constructor(message: string, status = 502, retryAt?: number) {
-        super(message)
-        this.status = status
-        this.retryAt = retryAt
-    }
-}
-
-const limits = new Map<string, number>()
-export const nowSeconds = () => Math.floor(Date.now() / 1000)
-export const validBot = (name: string) => name.endsWith("[bot]") && validAccount(name.slice(0, -5), false)
-
+const limits = new WeakMap<D1Database, Map<string, Budget>>()
 export class Platform {
     source: Instance
     env: Env
@@ -67,6 +60,23 @@ export class Platform {
         this.store = new Store(env.DB, instance.url)
         this.prefix = this.lab ? "/s/" + instance.id : ""
     }
+    private budget(auth: boolean) {
+        let providers = limits.get(this.env.DB)
+        if (!providers) {
+            providers = new Map()
+            limits.set(this.env.DB, providers)
+        }
+        const key = this.source.url + (auth ? ":configured" : ":anonymous")
+        let current = providers.get(key)
+        if (!current) {
+            current = new Budget()
+            providers.set(key, current)
+        }
+        return current
+    }
+    lowBudget() {
+        return this.budget(!this.lab && !!this.env.GITUMI_TOKEN).low
+    }
     valid(name: string) {
         return validAccount(name, this.lab) || validProject(name, this.lab)
     }
@@ -78,16 +88,15 @@ export class Platform {
         const base = this.lab
             ? this.source.url + (query ? "/api/graphql" : "/api/v4")
             : "https://api.github.com"
-        const key = base + (path.startsWith("/search/") ? "/search" : "/core")
-        const limit = limits.get(key) || 0
-        if (limit > nowSeconds()) throw new ApiError("GitHub 请求额度暂时用完，请稍后再同步", 429, limit)
+        const authenticated = !this.lab && !!this.env.GITUMI_TOKEN && !/\/(?:readme|issues\/\d+)$/.test(path)
+        const budget = this.budget(authenticated)
+        budget.check(path)
         const headers = new Headers({
             Accept: this.lab ? "application/json" : "application/vnd.github+json",
             "User-Agent": "Gitumi/1.0",
         })
         // Tokens are optional, scoped to the GitHub API and never forwarded.
-        if (!this.lab && this.env.GITUMI_TOKEN && !/\/(?:readme|issues\/\d+)$/.test(path))
-            headers.set("Authorization", "Bearer " + this.env.GITUMI_TOKEN)
+        if (authenticated) headers.set("Authorization", "Bearer " + this.env.GITUMI_TOKEN)
         if (!this.lab && path.includes("/stargazers/history?"))
             headers.set("X-GitHub-Api-Version", "2026-03-10")
         if (query) headers.set("Content-Type", "application/json")
@@ -100,16 +109,12 @@ export class Platform {
         }).catch(() => {
             throw new ApiError("暂时无法访问 GitHub，请检查网络后重试")
         })
-        const delay = Number(res.headers.get("retry-after"))
-        const empty = res.headers.get("x-ratelimit-remaining") === "0"
-        const limited = res.status === 429 || (res.status === 403 && (empty || delay > 0))
-        if (limited || empty) {
-            const reset = Number(res.headers.get("x-ratelimit-reset"))
-            const until = reset > nowSeconds() ? reset : nowSeconds() + (delay || 60)
-            limits.set(key, until)
-            if (limited) throw new ApiError("GitHub 请求额度暂时用完，请稍后再同步", 429, until)
-        }
-        if (res.status === 404) throw new ApiError("找不到公开仓库", 404)
+        await budget.record(path, res)
+        if (res.status === 404)
+            throw new ApiError(
+                path.startsWith("/users/") ? "没有找到这个 GitHub 用户，请检查用户名" : "找不到公开仓库",
+                404,
+            )
         if (res.status === 403 || res.status === 401) throw new ApiError("GitHub 拒绝访问，请检查权限", 403)
         if (!res.ok) throw new ApiError("暂时无法访问 GitHub，请检查网络后重试")
         return res
@@ -118,11 +123,21 @@ export class Platform {
         return (await this.request(path)).json<T>()
     }
     async cached<T>(key: string, fn: () => Promise<T>, seconds = 3600) {
-        const old = await this.store.get<T>(key)
-        if (old !== undefined) return old
-        const value = await fn()
-        await this.store.put(key, value, seconds)
-        return value
+        return together(this.env.DB, this.store.key(key), async () => {
+            const old = await this.store.get<T>(key)
+            if (old !== undefined) return old
+            try {
+                const value = await fn()
+                await this.store.put(key, value, seconds)
+                return value
+            } catch (error) {
+                if (error instanceof ApiError && (error.status === 429 || error.status >= 500)) {
+                    const stale = await this.store.get<T>(key, true)
+                    if (stale !== undefined) return stale
+                }
+                throw error
+            }
+        })
     }
     async remember(name: string, url?: string) {
         if (!this.lab || !url || !url.startsWith(this.source.url + "/")) return

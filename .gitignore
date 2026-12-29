@@ -4,6 +4,7 @@ web/dist/
 *.db*
 *.sqlite*
 data/
+!shared/data/
 .env
 .DS_Store
 sources.yaml

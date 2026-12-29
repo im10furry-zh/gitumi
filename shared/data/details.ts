@@ -5,26 +5,16 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { keyFor, type PR, type Diff } from "../../shared/api.ts"
-import { validAccount } from "../../shared/source.ts"
-import { ApiError, validBot, type Platform } from "./platform.ts"
+import { keyFor, type PR, type Diff } from "../api.ts"
+import { ApiError, type Platform } from "./client.ts"
 import { project } from "./providers.ts"
-
-export async function item(api: Platform, name: string, id: number, key: string) {
-    const snapshot = await api.store.snapshot(name, id)
-    if (!snapshot) throw new ApiError("快照已过期", 404)
-    const p = snapshot.items.find((p) => keyFor(p) === key)
-    if (!p) throw new ApiError("未找到对应的 PR", 404)
-    return p
-}
 
 export async function body(api: Platform, p: PR) {
     if (!p.long) return { body: p.body }
     const path = api.lab
         ? "/projects/" + encodeURIComponent(p.repo) + "/merge_requests/" + p.number
         : "/repos/" + p.repo + "/issues/" + p.number
-    // Re-check the target's public visibility before retrieving any text.
-    if (!api.lab) await project(api, p.repo)
+    // This endpoint always uses public-only access, including for large text.
     const data = await api.json<{
         description?: string
         body?: string
@@ -46,9 +36,9 @@ export async function readme(api: Platform, name: string) {
         return await api.cached(
             "readme:" + repo,
             async () => {
-                const info = await project(api, repo)
                 let body = ""
                 if (api.lab) {
+                    const info = await project(api, repo)
                     if (!info.restricted) {
                         const res = await api.request(
                             "/projects/" +
@@ -76,30 +66,42 @@ export async function readme(api: Platform, name: string) {
     }
 }
 
-async function githubChanges(api: Platform, p: PR, extras: boolean): Promise<Diff> {
+async function githubChanges(api: Platform, p: PR, extras: boolean, previous?: Diff): Promise<Diff> {
     const path = "/repos/" + p.repo + "/pulls/" + p.number
-    const raw = await api.json<Diff & { updated_at: string; base: { repo: { private: boolean } } }>(path)
-    if (raw.updated_at !== p.updated || raw.base?.repo?.private !== false)
-        throw new ApiError("暂无代码变更明细", 404)
-    const { additions, deletions, changed_files, commits, review_comments } = raw
-    const result: Diff = { additions, deletions, changed_files, commits, review_comments }
-    if (!extras) return result
-    try {
-        result.languages = await api.cached(
-            "languages:" + p.repo,
-            () => api.json<Record<string, number>>("/repos/" + p.repo + "/languages"),
-            86400,
-        )
-        const r = await api.request(path + "/reviews?per_page=1")
-        const link = r.headers.get("link") || ""
-        const last = link
-            .split(",")
-            .find((part) => part.includes('rel="last"'))
-            ?.match(/[?&]page=(\d+)/)
-        if (last) result.review_count = Number(last[1])
-        else if (!link) result.review_count = (await r.json<unknown[]>()).length
-    } catch {
-        /* Optional metadata must not hide valid line counts. */
+    let result = previous ? { ...previous } : undefined
+    if (!result) {
+        const raw = await api.json<Diff & { updated_at: string; base: { repo: { private: boolean } } }>(path)
+        if (raw.updated_at !== p.updated || raw.base?.repo?.private !== false)
+            throw new ApiError("暂无代码变更明细", 404)
+        const { additions, deletions, changed_files, commits, review_comments } = raw
+        result = { additions, deletions, changed_files, commits, review_comments }
+    }
+    if (!extras || api.lowBudget?.()) return result
+    // A card preview has already paid for its basic counts. Only fetch the
+    // missing optional fields when someone opens the full dialog.
+    if (!result.languages) {
+        result.languages = await api
+            .cached(
+                "languages:" + p.repo,
+                () => api.json<Record<string, number>>("/repos/" + p.repo + "/languages"),
+                86400,
+            )
+            .catch(() => undefined)
+    }
+    if (result.review_count == null && !api.lowBudget?.()) {
+        try {
+            const r = await api.request(path + "/reviews?per_page=1")
+            const link = r.headers.get("link") || ""
+            const last = link
+                .split(",")
+                .find((part) => part.includes('rel="last"'))
+                ?.match(/[?&]page=(\d+)/)
+            const rows = await r.json<unknown[]>()
+            if (last) result.review_count = Number(last[1])
+            else if (!link) result.review_count = rows.length
+        } catch {
+            /* Keep valid change counts if reviews are unavailable. */
+        }
     }
     return result
 }
@@ -141,12 +143,11 @@ async function labChanges(api: Platform, p: PR): Promise<Diff> {
     }
 }
 
-export async function changes(api: Platform, p: PR, extras: boolean) {
+export async function changes(api: Platform, p: PR, extras: boolean, prev?: Diff) {
     const key = "changes:" + keyFor(p)
-    const prev = await api.store.get<Diff>(key)
     if (prev && (api.lab || !extras || (prev.languages && prev.review_count != null))) return prev
     try {
-        const data = api.lab ? await labChanges(api, p) : await githubChanges(api, p, extras)
+        const data = api.lab ? await labChanges(api, p) : await githubChanges(api, p, extras, prev)
         await api.store.put(key, data, 86400)
         return data
     } catch (error) {
@@ -154,55 +155,4 @@ export async function changes(api: Platform, p: PR, extras: boolean) {
         if (error instanceof ApiError && error.status === 429) throw error
         return null
     }
-}
-
-export async function avatar(api: Platform, name: string) {
-    let src = ""
-    if (!api.lab && (validAccount(name, false) || validBot(name)))
-        src = "https://avatars.githubusercontent.com/" + encodeURIComponent(name) + "?s=160"
-    if (api.lab && api.valid(name)) {
-        src = (await api.store.get<string>("image:" + name)) ?? ""
-        if (!src.startsWith(api.source.url + "/")) {
-            if (name.includes("/")) return new Response(null, { status: 204 })
-            try {
-                const u = await api.cached(
-                    "avatar:" + name,
-                    async () => {
-                        const rows = await api.json<
-                            { username: string; avatar_url?: string; private_profile?: boolean }[]
-                        >("/users?username=" + encodeURIComponent(name))
-                        return (
-                            rows.find(
-                                (u) => u.username.toLowerCase() === name.toLowerCase() && !u.private_profile,
-                            )?.avatar_url || ""
-                        )
-                    },
-                    86400,
-                )
-                if (
-                    u.startsWith(api.source.url + "/") &&
-                    new URL(u).origin === new URL(api.source.url).origin
-                )
-                    src = u
-            } catch {
-                /* The UI has an initials fallback. */
-            }
-        }
-    }
-    if (!src) return new Response(null, { status: 204 })
-    const r = await fetch(src, { redirect: "manual", signal: AbortSignal.timeout(7000) }).catch(() => null)
-    const type = r?.headers.get("content-type")?.split(";")[0] ?? ""
-    if (
-        !r?.ok ||
-        !/^image\/(png|jpeg|webp|gif)$/.test(type) ||
-        Number(r.headers.get("content-length")) > 1024 * 1024
-    )
-        return new Response(null, { status: 204 })
-    return new Response(r.body, {
-        headers: {
-            "Content-Type": type,
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "public,max-age=86400",
-        },
-    })
 }

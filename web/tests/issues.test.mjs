@@ -71,6 +71,28 @@ test("pagination de-duplicates moved boundaries, preserves distinct repositories
     assert.deepEqual(joinPages("alice", result, { page: 1, items: [item], hasMore: false }).items, [item])
 })
 
+test("full Issue text is requested from the page that supplied the displayed version", () => {
+    const one = joinPages("alice", undefined, { ...first, items: [{ ...item, long: true }] })
+    const two = joinPages("alice", one, {
+        page: 2,
+        items: [
+            { ...item, long: true, updated: later.updated },
+            { ...cross, long: true },
+        ],
+    })
+    assert.equal(
+        issueApi("alice", item, one.items[0]),
+        "issues/alice?repo=team%2Fapp&number=3&fromPage=1&updated=" + encodeURIComponent(item.updated),
+    )
+    assert.equal(
+        issueApi("alice", item, two.items[0]),
+        "issues/alice?repo=team%2Fapp&number=3&fromPage=2&updated=" + encodeURIComponent(later.updated),
+    )
+    assert.equal(issueApi("alice", item, two.items[1]), issueApi("alice", item))
+    assert.equal(issueApi("alice", item, item), issueApi("alice", item))
+    assert.equal(issueApi("alice", 1, two.items[0]), issueApi("alice", 1))
+})
+
 test("state counts, labels, authors and repository queries combine on issue results", () => {
     const data = [item, later, cross]
     const results = (q, project = false) => selectIssues(data, { ...defaults, ...q }, project)

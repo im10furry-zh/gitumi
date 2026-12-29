@@ -463,3 +463,141 @@ func TestGitHubPublicRecordsWithServiceToken(t *testing.T) {
 		t.Fatal("internal repository exposed")
 	}
 }
+func TestIssueListReuseNeedsMatchingVersion(t *testing.T) {
+	const updated = "2026-03-08T11:40:00Z"
+	const listURL = "/api/issues/alice?page=3"
+	const detailURL = "/api/issues/alice?repo=team%2Fapp&number=7"
+	hint := "&fromPage=3&updated=" + url.QueryEscape(updated)
+	body := strings.Repeat("测", 1200) + "complete-text"
+	var calls atomic.Int32
+	u := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data := map[string]any{"number": 7, "title": "Report", "body": body,
+			"state": "open", "user": map[string]string{"login": "alice"}, "repository_url": "https://api.github.com/repos/team/app",
+			"created_at": updated, "updated_at": updated}
+		switch r.URL.Path {
+		case "/search/issues":
+			if r.URL.Query().Get("page") != "3" {
+				t.Error("wrong list page")
+			}
+			rows := []any{data}
+			hidden := map[string]any{}
+			for k, v := range data {
+				hidden[k] = v
+			}
+			hidden["number"] = 8
+			hidden["body"] = strings.Repeat("x", 1300) + "private-text"
+			hidden["repository"] = map[string]bool{"private": true}
+			rows = append(rows, hidden)
+			_ = json.NewEncoder(w).Encode(map[string]any{"total_count": 208, "items": rows})
+		case "/repos/team/app/issues/7":
+			calls.Add(1)
+			if r.Header.Get("Authorization") != "" {
+				t.Error("fallback must be anonymous")
+			}
+			data["body"] = "upstream"
+			_ = json.NewEncoder(w).Encode(data)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+		}
+	}))
+	defer u.Close()
+	a := app{db: testStore(t), gh: github{base: u.URL, client: u.Client(), token: "fixture", anonymous: new(windows), limits: new(windows)}}
+	h := a.routes()
+	for range 2 {
+		list := getResult(h, listURL)
+		if list.Code != 200 || strings.Contains(list.Body.String(), "complete-text") || strings.Contains(list.Body.String(), "private-text") ||
+			strings.Contains(list.Body.String(), "bodies") || !strings.Contains(list.Body.String(), strings.Repeat("测", 1200)+"…") {
+			t.Fatal("list must contain the preview only")
+		}
+	}
+	cached, fresh := a.db.cachedIssues(issueQuery{subject: "alice", page: 3})
+	if !fresh || len(cached.bodies) != 1 {
+		t.Fatal("only validated public long bodies may be retained")
+	}
+	a.gh.anonymous.core.Store(time.Now().Unix() + 1000)
+	for range 2 {
+		detail := readIssues(t, h, detailURL+hint)
+		if len(detail.Items) != 1 || detail.Items[0].Body != body || detail.Items[0].Long || detail.At != cached.At || detail.HasMore || detail.Page != 1 ||
+			detail.Total == nil || *detail.Total != 1 || calls.Load() != 0 {
+			t.Fatal("list body was not reused")
+		}
+	}
+	if w := getResult(h, detailURL+hint); w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("hinted response must not outlive its list")
+	}
+	for _, suffix := range []string{"&fromPage=3", "&updated=" + updated, "&fromPage=11&updated=" + updated,
+		"&fromPage=01&updated=" + updated, "&fromPage=3&updated=yesterday",
+		"&fromPage=3&updated=2026-03-08T11:40:00%2B24:00",
+		hint + "&repo=team%2Fapp", hint + "&number=7", hint + "&page=1&page=1",
+		hint + "&updated=" + updated, hint + "&fromPage=3"} {
+		if w := getResult(h, detailURL+suffix); w.Code != 400 {
+			t.Fatalf("invalid hints were accepted %q", suffix)
+		}
+	}
+	if w := getResult(h, listURL+hint); w.Code != 400 {
+		t.Fatal("only detail queries can carry version hints")
+	}
+	for _, path := range []string{detailURL,
+		strings.Replace(detailURL, "alice", "bob", 1) + hint,
+		strings.Replace(detailURL, "alice", "team%2Fapp", 1) + hint,
+		strings.Replace(detailURL, "%2Fapp", "%2Fother", 1) + hint,
+		strings.Replace(detailURL, "=7", "=8", 1) + hint,
+		detailURL + strings.Replace(hint, "=3", "=2", 1),
+		detailURL + strings.Replace(hint, "2026-03-08", "2026-03-09", 1)} {
+		if w := getResult(h, path); w.Code != 429 || strings.Contains(w.Body.String(), "complete-text") {
+			t.Fatalf("cache crossed a scope or version for %s", path)
+		}
+	}
+	other := app{db: testStore(t), gh: a.gh}
+	if w := getResult(other.routes(), detailURL+hint); w.Code != 429 {
+		t.Fatal("body was shared across instances")
+	}
+	if _, err := a.db.Exec("UPDATE issue_pages SET checked=?", time.Now().Add(-issueTTL).Unix()); err != nil {
+		t.Fatal(err)
+	}
+	if w := getResult(h, detailURL+hint); w.Code != 429 {
+		t.Fatal("expired list reused")
+	}
+	a.gh.anonymous.core.Store(0)
+	direct := readIssues(t, h, detailURL+hint)
+	if direct.Items[0].Body != "upstream" || calls.Load() != 1 {
+		t.Fatal("missing fallback lookup")
+	}
+	a.gh.anonymous.core.Store(time.Now().Unix() + 1000)
+	if w := getResult(h, detailURL+strings.Replace(hint, "2026-03-08", "2026-03-09", 1)); w.Code != 429 || strings.Contains(w.Body.String(), "upstream") {
+		t.Fatal("previously cached detail must not override a newer version")
+	}
+	if w := getResult(h, detailURL); w.Code != 200 || calls.Load() != 1 {
+		t.Fatal("legacy detail cache changed")
+	}
+}
+
+func TestIssueListBodyBudget(t *testing.T) {
+	const date = "2026-03-08T11:40:00Z"
+	q := issueQuery{subject: "team/app", page: 1}
+	page := issuePage{Page: 1, At: date}
+	for i, size := range []int{issueBodyBudget + 1, issueBodyBudget / 2, issueBodyBudget / 2, 1500} {
+		page.add(q, issue{Number: i + 1, Author: "alice", Repo: q.subject, State: "open", Body: strings.Repeat("a", size), Created: date, Updated: date})
+	}
+	if len(page.Items) != 4 || len(page.bodies) != 2 || page.bodyBytes != issueBodyBudget {
+		t.Fatal("body cache exceeded its page budget")
+	}
+	db := testStore(t)
+	if err := db.saveIssues(q, page); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range page.Items {
+		req := issueQuery{subject: q.subject, repo: row.Repo, number: row.Number, updated: date, fromPage: 1}
+		_, ok := db.issueFromList(req)
+		if ok != (row.Number == 2 || row.Number == 3) || !row.Long {
+			t.Fatal("invalid budget fallback")
+		}
+	}
+	// A refreshed list with the same page number must drop old bodies.
+	if err := db.saveIssues(q, issuePage{Page: 1, At: date}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := db.issueFromList(issueQuery{subject: q.subject, repo: q.subject, number: 2, updated: date, fromPage: 1}); ok {
+		t.Fatal("list replacement left its old bodies accessible")
+	}
+}

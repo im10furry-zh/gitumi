@@ -59,11 +59,13 @@ docker run -d --name gitumi --restart unless-stopped \
   -e GITUMI_USER=vitejs/vite gitumi:1.0.0
 ```
 
-也可以在源码根目录执行 `docker compose up -d --build`。
+要使用 Issues、可选的 GitHub 登录等新功能，请在 `main` 分支的源码根目录运行 `docker compose up -d --build`。v1.0.0 镜像发布时尚未包含这些功能。
 
 打开 [localhost:8787](http://127.0.0.1:8787/)。SQLite 数据保存在 `/data`。对外开放时，将网站域名通过 HTTPS 反向代理到本机端口，并把 `GITUMI_PUBLIC_URL` 设为公开访问地址。
 
 ## 可选的 GitHub 登录
+
+匿名浏览时，卡片先显示已缓存的改动行数。打开详情、按改动量排序或筛选时，再补齐缺少的数据。若明细请求受限，标签页会记住可重试的时间，刷新后也不会重复请求，动态流仍可浏览。
 
 默认支持匿名浏览。若想让访客使用自己的 [GitHub API 额度](https://docs.github.com/zh/rest/using-the-rest-api/rate-limits-for-the-rest-api?apiVersion=2026-03-10)，可以[注册 OAuth App](https://github.com/settings/applications/new)，将回调地址设为 `https://你的域名/oauth/github/callback`。Workers 里设置 `GITUMI_OAUTH_CLIENT_ID`，并将 `GITUMI_OAUTH_CLIENT_SECRET` 保存为机密变量。使用 Compose 时通过服务端环境变量传入这两项，同时将 `GITUMI_PUBLIC_URL` 设置为完整的 HTTPS 站点地址。
 

@@ -11,6 +11,7 @@ import { gitlab, issueNumber, remote } from "../../lib/source.ts"
 import { pagePath } from "../../lib/links.ts"
 
 export type Reference = Pick<Issue, "repo" | "number">
+export type ListedIssue = Issue & { fromPage?: number }
 export type IssueOrder = "updated" | "created" | "oldest" | "comments"
 export type Selection = {
     status: "all" | Issue["state"]
@@ -26,12 +27,19 @@ export const issuePath = (login: string, p: Reference) =>
     pagePath(login, "issues") + "#issue/" + p.repo + "/" + p.number
 export const issueURL = (repo: string, id: number | "new", lab = gitlab) =>
     remote(repo) + (lab ? "/-/issues/" : "/issues/") + id
-export const issueApi = (login: string, query: number | Reference) => {
+export const issueApi = (login: string, query: number | Reference, summary?: ListedIssue) => {
     const params =
         typeof query === "number"
             ? "page=" + query
             : "repo=" + encodeURIComponent(query.repo) + "&number=" + query.number
-    return "issues/" + encodeURIComponent(login) + "?" + params
+    const source =
+        typeof query !== "number" &&
+        summary?.long &&
+        summary.fromPage &&
+        issueKey(summary) === issueKey(query)
+            ? "&fromPage=" + summary.fromPage + "&updated=" + encodeURIComponent(summary.updated)
+            : ""
+    return "issues/" + encodeURIComponent(login) + "?" + params + source
 }
 
 export function parseIssue(hash: string, login: string, lab = gitlab): Reference | null {
@@ -65,13 +73,15 @@ export function belongsTo(name: string, p: Issue) {
 // Search page boundaries can shift while the visitor is scrolling. Keep the
 // most recently updated version and never merge equal IDs across projects.
 export function joinPages(login: string, previous: IssuePage | undefined, page: IssuePage): IssuePage {
-    const rows = new Map<string, Issue>()
+    const rows = new Map<string, ListedIssue>()
     if (previous && page.page > 1) for (const p of previous.items) rows.set(issueKey(p), p)
     for (const p of page.items) {
         if (!belongsTo(login, p)) continue
         const key = issueKey(p)
         const old = rows.get(key)
-        if (!old || p.updated > old.updated) rows.set(key, p)
+        // Keep the source page when rows move across pagination boundaries.
+        // The server can then serve the full text from the same public result.
+        if (!old || p.updated >= old.updated) rows.set(key, p.long ? { ...p, fromPage: page.page } : p)
     }
     return {
         ...page,

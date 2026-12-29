@@ -7,12 +7,16 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
+import { Miniflare, convertV4MiniflareOptions } from "miniflare"
+import worker from "../src/index.ts"
 import { ApiError } from "../../shared/data/client.ts"
-import { issues } from "../../shared/data/issues.ts"
+import { issues, issueBodyPrefix, issueBodyBudget } from "../../shared/data/issues.ts"
 
 const host = "https://git.example/git"
 const params = (fields) => new URLSearchParams(fields)
 const details = (repo, number = 42) => params({ repo, number })
+const reference = (repo, number = 42, fromPage = 1, updated = later) =>
+    params({ repo, number, fromPage, updated })
 const repo = "org/app"
 const nested = "team/design/icons"
 const body = "A".repeat(1198) + "🐱".repeat(16)
@@ -48,6 +52,7 @@ const mr = {
 }
 function fixture(handler, origin) {
     const paths = [],
+        writes = [],
         cache = new Map()
     const send = (path, payload) => {
         assert.ok(path.startsWith("/") || payload)
@@ -63,7 +68,10 @@ function fixture(handler, origin) {
         store: {
             observe: async () => {},
             get: async (k) => cache.get(k),
-            put: async (k, v) => cache.set(k, v),
+            put: async (k, v, ttl) => {
+                writes.push({ key: k, value: v, ttl })
+                cache.set(k, v)
+            },
         },
         remember: async () => {},
         cached: async (key, fn, ttl) => {
@@ -72,7 +80,7 @@ function fixture(handler, origin) {
             return cache.get(key)
         },
     }
-    return { api, paths }
+    return { api, paths, writes }
 }
 
 test("GitHub lists use a single public Issue search, newest first, with subject-specific cache keys", async () => {
@@ -285,4 +293,217 @@ test("a stale page can be shown with its original timestamp and exact reset time
     assert.equal(page.retryAt, until)
     assert.equal(page.at, first)
     assert.equal(page.warning, "limited")
+})
+
+test("verified long issue bodies cost one page write, no new requests, and stay out of list JSON", async () => {
+    const rows = [
+        issue,
+        { ...issue, number: 43, body: "short" },
+        { ...issue, number: 44, user: { login: "bob" } },
+        { ...issue, number: 45, pull_request: {} },
+        { ...issue, number: 46, repository: { private: true } },
+        { ...issue, number: 47, repository_url: "https://elsewhere.test/repos/org/app" },
+        { ...issue, number: 48, confidential: true },
+        { ...issue, number: 49, body: "other body".repeat(200) },
+    ]
+    const { api, paths, writes } = fixture((url) => {
+        if (url.pathname === "/search/issues") return { items: rows, total_count: rows.length }
+        throw new ApiError("limited", 429, Math.floor(Date.now() / 1000) + 120)
+    })
+    const page = await issues(api, "alice", params({ page: 1 }))
+    assert.equal(JSON.stringify(page).includes(body), false)
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].ttl, 300)
+    assert.deepEqual(
+        writes[0].value.items.map((i) => i.number),
+        [42, 49],
+    )
+    const detail = await issues(api, "ALICE", reference(repo))
+    assert.equal(detail.items.length, 1)
+    assert.equal(detail.items[0].body, body)
+    assert.equal(detail.items[0].long, false)
+    assert.equal(detail.at, page.at)
+    assert.equal((await issues(api, "alice", reference(repo, 49))).items[0].body, rows.at(-1).body)
+    assert.equal(paths.length, 1)
+    await assert.rejects(issues(api, "alice", details(repo)), { status: 429 })
+    assert.equal(paths[1].pathname, "/repos/org/app/issues/42")
+})
+
+test("page, instance, subject, repo, number and exact version scope the full-body lookup", async () => {
+    const { api, paths, writes } = fixture((url) => {
+        if (url.pathname === "/search/issues") return { items: [issue], total_count: 101 }
+        throw new ApiError("limited", 429)
+    })
+    const page = await issues(api, "alice", params({ page: 2 }))
+    const match = reference(repo, 42, 2)
+    assert.equal((await issues(api, "alice", match)).items[0].body, body)
+    for (const [name, args] of [
+        ["alice", reference(repo)],
+        ["alice", reference(repo, 43, 2)],
+        ["alice", reference("org/else", 42, 2)],
+        ["alice", reference(repo, 42, 2, later.replace("Z", ".000Z"))],
+        ["bob", match],
+        [repo, match],
+    ])
+        await assert.rejects(issues(api, name, args), { status: 429 })
+    const other = { ...api, source: { url: "https://other.invalid" } }
+    await assert.rejects(issues(other, "alice", match), { status: 429 })
+    writes[0].value.at = new Date(Date.parse(page.at) - 301000).toISOString()
+    await assert.rejects(issues(api, "alice", match), { status: 429 })
+    assert.equal(paths.length, 9)
+})
+
+test("invalid or ambiguous list references fail before cache or network access", async () => {
+    const { api, paths } = fixture(() => issue)
+    const args = details(repo)
+    const withArgs = (extra) => params(args.toString() + "&" + extra)
+    const stamp = encodeURIComponent(later)
+    const good = "fromPage=1&updated=" + stamp
+    for (const query of [
+        params(good),
+        withArgs("fromPage=1"),
+        withArgs("updated=" + stamp),
+        withArgs(good + "&fromPage=1"),
+        withArgs(good + "&updated=" + stamp),
+        withArgs(good + "&number=12"),
+        withArgs(good + "&repo=else%2Fapp"),
+        withArgs(good + "&page=1&page=2"),
+        ...["0", "11", "-1", "1.2", "01", "abc", ""].map((p) =>
+            withArgs("fromPage=" + p + "&updated=" + stamp),
+        ),
+        ...["", "2026", "2026-02-31T01:02:03Z", "2026-01-02T03:04:05", "2026-01-02T24:00:00Z", "abc"].map(
+            (v) => withArgs("fromPage=1&updated=" + encodeURIComponent(v)),
+        ),
+    ])
+        await assert.rejects(issues(api, "alice", query), { status: 400 })
+    assert.equal(paths.length, 0)
+})
+
+test("a missing or unavailable page-body cache falls back to the existing detail path", async () => {
+    const { api, paths } = fixture((url) =>
+        url.pathname === "/search/issues" ? { items: [issue], total_count: 1 } : { ...issue, body: "fresh" },
+    )
+    api.store.put = async () => {
+        throw new Error("storage full")
+    }
+    const page = await issues(api, "alice", params({}))
+    assert.ok(page.items[0].long)
+    api.store.get = async () => {
+        throw new Error("cache unavailable")
+    }
+    const direct = await issues(api, "alice", reference(repo, 42, 1, "2026-01-02T13:06:07.000+08:00"))
+    assert.equal(direct.items[0].body, "fresh")
+    assert.equal(paths.length, 2)
+    assert.equal(paths[1].pathname, "/repos/org/app/issues/42")
+})
+
+test("GitLab bodies use project-local IIDs and exclude confidential or unrelated items", async () => {
+    const rows = [
+        mr,
+        { ...mr, confidential: true, iid: 46, web_url: host + "/" + nested + "/-/issues/46" },
+        { ...mr, author: { username: "bob" }, iid: 32, web_url: host + "/" + nested + "/-/issues/32" },
+    ]
+    const { api, paths, writes } = fixture((url) => {
+        if (url.pathname === "/issues") return Response.json(rows)
+        throw new ApiError("limited", 429)
+    }, host)
+    await issues(api, "alice_1", params({}))
+    assert.deepEqual(
+        writes[0].value.items.map((i) => i.number),
+        [42],
+    )
+    assert.equal((await issues(api, "alice_1", reference(nested))).items[0].body, body)
+    assert.equal(paths.length, 1)
+})
+
+test("D1 retains large pages within budget, prioritizes recent issues and isolates edge responses", async (t) => {
+    const runtime = new Miniflare(
+        convertV4MiniflareOptions({
+            modules: true,
+            script: "export default { fetch(){return new Response('ok')} }",
+            d1Databases: ["DB"],
+            compatibilityDate: "2026-03-01",
+        }),
+    )
+    t.after(() => runtime.dispose())
+    const DB = await runtime.getD1Database("DB")
+    const edge = new Map(),
+        jobs = []
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "caches")
+    t.after(() => {
+        if (previous) Object.defineProperty(globalThis, "caches", previous)
+        else delete globalThis.caches
+    })
+    Object.defineProperty(globalThis, "caches", {
+        configurable: true,
+        value: {
+            default: {
+                put: async (k, v) => edge.set(k, await v.text()),
+                match: async (k) => (edge.has(k) ? new Response(edge.get(k)) : undefined),
+            },
+        },
+    })
+    const request = async (query) => {
+        const url = "https://gitumi.example/api/issues/org%2Fapp?" + query
+        const res = await worker.fetch(new Request(url), { DB }, { waitUntil: (p) => jobs.push(p) })
+        await Promise.all(jobs)
+        return res
+    }
+    const items = Array.from({ length: 100 }, (_, i) => ({
+        ...issue,
+        number: i + 1,
+        updated_at: first,
+        body: "a".repeat(4800),
+    }))
+    items[97] = { ...issue, number: 98, body: "超长".repeat(150000) }
+    items[98] = { ...issue, number: 99, body: "最近更新".repeat(3000) }
+    items[99] = { ...issue, number: 100, body: "新".repeat(13000) }
+    let search = 0,
+        direct = 0
+    t.mock.method(globalThis, "fetch", async (raw) => {
+        const url = new URL(raw)
+        if (url.pathname === "/search/issues") {
+            search++
+            return Response.json({ items, total_count: 100 })
+        }
+        direct++
+        const number = Number(url.pathname.split("/").at(-1))
+        return Response.json({ ...items[number - 1], body: "direct" })
+    })
+    const response = await request("page=1")
+    assert.equal(response.status, 200)
+    const list = await response.json()
+    assert.equal(list.items.length, 100)
+    assert.ok(list.items.every((i) => i.body.length <= 1200))
+    assert.ok([...edge.keys()].some((url) => decodeURIComponent(url).includes('"issues","org/app","v2"')))
+    assert.equal(search, 1)
+    const cached = await DB.prepare(
+        "SELECT value,length(CAST(value AS BLOB)) AS bytes FROM cache WHERE key LIKE ?",
+    )
+        .bind("%|" + issueBodyPrefix + "%")
+        .all()
+    assert.equal(cached.results.length, 1)
+    assert.ok(cached.results[0].bytes > 192 * 1024)
+    assert.ok(cached.results[0].bytes <= issueBodyBudget)
+    const rows = JSON.parse(cached.results[0].value).items
+    assert.ok(
+        rows.some((i) => i.number === 99) &&
+            rows.some((i) => i.number === 100) &&
+            rows.some((i) => i.number === 1),
+    )
+    assert.ok(!rows.some((i) => i.number === 98))
+    const legacy = await request(details(repo, 99))
+    assert.equal((await legacy.json()).items[0].body, "direct")
+    const hit = await request(reference(repo, 99))
+    assert.equal(hit.headers.get("X-Gitumi-Cache"), "BYPASS")
+    assert.equal(hit.headers.get("Cache-Control"), "no-store")
+    assert.equal((await hit.json()).items[0].body, items[98].body)
+    assert.equal((await request(details(repo, 99) + "&fromPage=1")).status, 400)
+    assert.equal((await (await request(reference(repo, 100))).json()).items[0].body, items[99].body)
+    assert.equal(direct, 1)
+    await DB.prepare("UPDATE cache SET expires=0 WHERE key LIKE ?")
+        .bind("%|" + issueBodyPrefix + "%")
+        .run()
+    assert.equal((await (await request(reference(repo, 100))).json()).items[0].body, "direct")
+    assert.equal(direct, 2)
 })

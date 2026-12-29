@@ -233,9 +233,10 @@ export const PullArtwork = memo(function PullArtwork({
     const feed = useUI((s) => s.feed)!
     const login = p.author || feed.user.login
     const d = useDiff((s) => s.data[keyFor(p)]) ?? feed.changes[keyFor(p)]
+    const paused = useDiff((s) => detail && !!s.pausedUntil)
     useEffect(() => {
-        if (!sample) return watchPreview(p, feed, detail)
-    }, [p, feed, sample, detail])
+        if (!sample && !paused) return watchPreview(p, feed, detail)
+    }, [p, feed, sample, detail, paused])
     const ready = useSyncExternalStore(listenToFonts, fontStatus)
     const limit = 3 + Math.ceil(spread * 0.03)
     const { prefix, rows } = useMemo(() => titleLines(p, ready, limit), [p, ready, limit])

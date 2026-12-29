@@ -6,7 +6,7 @@
  */
 
 import type { Feed, PR, Diff } from "../../shared/api.ts"
-
+import { issueBodyPrefix, issueBodyBudget } from "../../shared/data/issues.ts"
 import type { Payload } from "../../shared/data/client.ts"
 type Row = { id: number; at: number; payload: string; changes: string }
 const refSQL =
@@ -65,7 +65,7 @@ export class Store {
     }
     async put(key: string, value: unknown, ttl = 3600) {
         const body = JSON.stringify(value)
-        if (bytes(body) > 192 * 1024) return
+        if (bytes(body) > (key.startsWith(issueBodyPrefix) ? issueBodyBudget : 192 * 1024)) return
         await this.db.batch([
             this.db
                 .prepare("INSERT OR REPLACE INTO cache(key,expires,value) VALUES(?,?,?)")

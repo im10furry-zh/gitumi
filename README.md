@@ -6,13 +6,13 @@
 
 Enter a username or paste a repository URL. Gitumi shows public GitHub pull requests and GitLab merge requests in a web feed you can host yourself.
 
-[简体中文](README.zh-CN.md) · [Docker](#docker) · [Cloudflare](#cloudflare) · [MIT](LICENSE)
+[Live site](https://gitumi.im10furry.cn/) · [简体中文](README.zh-CN.md) · [Docker](#docker) · [Cloudflare](#cloudflare) · [MIT](LICENSE)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/im10furry-zh/gitumi)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/en-dark.png">
-  <img src="assets/en-light.png" alt="Gitumi showing a developer’s pull requests, with a summary and a masonry feed of change cards.">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/en-dark.png">
+  <img src=".github/images/en-light.png" alt="Gitumi showing a developer’s pull requests, with a summary and a masonry feed of change cards.">
 </picture>
 
 ## Explore
@@ -22,7 +22,7 @@ Type a username or a repository in the top bar. You can also paste a GitHub or G
 | Input | What to look for |
 | --- | --- |
 | `im10furry-zh` | Open **Analytics** to see how many PRs the developer opened in each repository and which ones merged. |
-| `vitejs/vite` | Browse the [project’s contributors](assets/en-project.png), exclude bots, or see which PRs are still open. |
+| `vitejs/vite` | Browse the [project’s contributors](.github/images/en-project.png), exclude bots, or see which PRs are still open. |
 | `https://gitlab.com/gitlab-examples/nodejs` | Read the project README, filter MRs by author, or subscribe to the project’s RSS feed. |
 
 Filter by date, status, labels or lines changed. Open **Timeline** to see when changes were proposed, merged or closed. The separate sync history shows how the data looked when your site last checked.
@@ -33,7 +33,7 @@ Open a PR, a contribution report or a star chart. Choose **MD → Download Markd
 
 | [Pull request · monero-gui #4820](https://github.com/monero-project/monero-gui/pull/4820) | [Star history · Vite](https://github.com/vitejs/vite) |
 | --- | --- |
-| ![A pull request card with the title, author, files and line changes](assets/en-card.png) | ![Vite’s estimated cumulative stars over a 90-day window](assets/en-trend.png) |
+| ![A pull request card with the title, author, files and line changes](.github/images/en-card.png) | ![Vite’s estimated cumulative stars over a 90-day window](.github/images/en-trend.png) |
 
 Contribution counts come from authored PRs and MRs. Stars belong to repositories. Gitumi keeps forks separate from their upstream projects and lets you compare up to six repositories on the same host.
 
@@ -66,10 +66,10 @@ Open [localhost:8787](http://127.0.0.1:8787/). Gitumi stores SQLite data in `/da
 | --- | --- |
 | `GITUMI_USER` | GitHub username or `owner/repo` to show on the homepage. |
 | `GITUMI_TOKEN` | Optional server-side GitHub token. Restrict it to public data. |
-| `GITUMI_SOURCES` | Docker path to a mounted [GitLab configuration](sources.example.yaml). |
+| `GITUMI_SOURCES` | Docker path to a mounted [GitLab configuration](config/sources.example.yaml). |
 | `GITUMI_GITLAB_URL` and `GITUMI_GITLAB_DEFAULT` | Workers only. Add a public, self-managed GitLab instance using its HTTPS URL and a default user or project. |
 
-Use **Appearance** to change the theme, upload a cover or import [YAML](ocean.theme.yaml). The interface follows your browser language and supports English, Simplified Chinese, Traditional Chinese and Japanese.
+Use **Appearance** to change the theme, upload a cover or import [YAML](config/ocean.theme.yaml). The interface follows your browser language and supports English, Simplified Chinese, Traditional Chinese and Japanese.
 
 Gitumi tracks public activity. Visitors share the site's snapshots. Analytics cover the loaded results. Star history can be incomplete when historical dates are unavailable or stars have been removed.
 

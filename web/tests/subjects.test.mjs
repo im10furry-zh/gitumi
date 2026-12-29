@@ -7,13 +7,13 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
-import { parseTarget, targetPath, github, validProject } from "../src/source.ts"
-import { parseHash, routeFor, routeLogin, prPath, uniqueRepos } from "../src/links.ts"
-import { periodsIn, inPeriod } from "../src/calendar.ts"
-import { trackCount, trackWidths, pack, excerpt } from "../src/masonry.ts"
-import { contributions } from "../src/contribution.ts"
-import { contributionCSV } from "../src/export.ts"
-import { filter, summary } from "../src/model.ts"
+import { parseTarget, targetPath, github, validProject } from "../src/lib/source.ts"
+import { parseHash, routeFor, routeLogin, prPath, uniqueRepos } from "../src/lib/links.ts"
+import { periodsIn, inPeriod } from "../src/features/timeline/calendar.ts"
+import { trackCount, trackWidths, pack, excerpt } from "../src/features/feed/masonry.ts"
+import { contributions } from "../src/features/stats/contribution.ts"
+import { contributionCSV } from "../src/features/stats/export.ts"
+import { filter, summary } from "../src/lib/model.ts"
 
 const lab = { id: "work", name: "Team", url: "https://git.example.test/gitlab" }
 const instances = [github, lab]

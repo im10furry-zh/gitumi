@@ -6,13 +6,13 @@
 
 Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成一个瀑布流网页。部署一次，访客打开链接就能浏览。
 
-[English](README.md) · [Docker 部署](#docker) · [Cloudflare 部署](#cloudflare) · [MIT 许可](LICENSE)
+[在线体验](https://gitumi.im10furry.cn/) · [English](README.md) · [Docker 部署](#docker) · [Cloudflare 部署](#cloudflare) · [MIT 许可](LICENSE)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/im10furry-zh/gitumi)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/zh-dark.png">
-  <img src="assets/zh-light.png" alt="Gitumi 的开发者主页，上方汇总 PR 状态，下方按内容长短排列改动卡片。">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/zh-dark.png">
+  <img src=".github/images/zh-light.png" alt="Gitumi 的开发者主页，上方汇总 PR 状态，下方按内容长短排列改动卡片。">
 </picture>
 
 ## 从一个名字开始
@@ -22,7 +22,7 @@ Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成�
 | 输入 | 可以看到什么 |
 | --- | --- |
 | `im10furry-zh` | 在「统计分析」中查看这个账号给哪些仓库提过 PR，哪些已经合并。 |
-| `vitejs/vite` | 浏览[项目贡献者排行](assets/zh-project.png)，排除机器人，按作者查看具体改动。 |
+| `vitejs/vite` | 浏览[项目贡献者排行](.github/images/zh-project.png)，排除机器人，按作者查看具体改动。 |
 | `https://gitlab.com/gitlab-examples/nodejs` | 查看项目 README、按作者筛选 MR，或订阅整个项目的 RSS。 |
 
 想找某次改动，可以按日期、状态、标签和改动行数筛选。时间轴记录每条 PR 或 MR 的创建、合并和关闭时间。「同步记录」还可以回看站点过去保存的快照。
@@ -33,7 +33,7 @@ Gitumi（吉图米）把 GitHub 的公开 PR 和 GitLab 的公开 MR 整理成�
 
 | [PR 卡片 · monero-gui #4820](https://github.com/monero-project/monero-gui/pull/4820) | [Star 趋势 · Vite](https://github.com/vitejs/vite) |
 | --- | --- |
-| ![PR 卡片展示标题、作者、文件数和代码增减行数](assets/zh-card.png) | ![Vite 近 90 天的累计 Star 估算曲线](assets/zh-trend.png) |
+| ![PR 卡片展示标题、作者、文件数和代码增减行数](.github/images/zh-card.png) | ![Vite 近 90 天的累计 Star 估算曲线](.github/images/zh-trend.png) |
 
 个人贡献按本人发起的 PR 和 MR 统计。Star 按仓库统计，自有项目、Fork 和上游各自计数。同一平台实例最多可以同时对比 6 个仓库。
 
@@ -66,10 +66,10 @@ docker run -d --name gitumi --restart unless-stopped \
 | --- | --- |
 | `GITUMI_USER` | 首页默认展示的 GitHub 用户名或 `owner/repo`。 |
 | `GITUMI_TOKEN` | 可选的服务端 GitHub 令牌，只授予读取公开数据所需的权限。 |
-| `GITUMI_SOURCES` | Docker 容器内挂载的 [GitLab 实例配置文件](sources.example.yaml)路径。 |
+| `GITUMI_SOURCES` | Docker 容器内挂载的 [GitLab 实例配置文件](config/sources.example.yaml)路径。 |
 | `GITUMI_GITLAB_URL` 和 `GITUMI_GITLAB_DEFAULT` | Workers 版可添加一个允许公开访问的自部署 GitLab，分别填写 HTTPS 地址和默认账号或项目。 |
 
-在「外观」里调整卡片样式、上传封面或导入 [YAML 主题](ocean.theme.yaml)。界面跟随浏览器语言，支持简体中文、繁体中文、英语和日语。
+在「外观」里调整卡片样式、上传封面或导入 [YAML 主题](config/ocean.theme.yaml)。界面跟随浏览器语言，支持简体中文、繁体中文、英语和日语。
 
 站点展示公开活动，访客共享已保存的快照。统计以当前加载的记录为准。部分 Star 缺少加星日期，已取消的 Star 也可能无法追溯，图表会标记估算值或可见范围。
 

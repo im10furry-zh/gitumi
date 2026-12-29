@@ -10,11 +10,11 @@
         "deploy": "wrangler deploy",
         "dev": "pnpm build && wrangler dev --local",
         "deploy:check": "wrangler deploy --dry-run --outdir .wrangler/check",
-        "format": "oxfmt --write worker tools/*.mjs package.json tsconfig.json wrangler.jsonc && pnpm --dir web format",
-        "lint": "oxlint --deny-warnings worker tools/*.mjs && pnpm --dir web lint",
-        "typecheck": "tsc --noEmit && pnpm --dir web exec tsc --noEmit",
+        "format": "oxfmt --write worker shared tools/*.mjs package.json wrangler.jsonc && pnpm --dir web format",
+        "lint": "oxlint --deny-warnings worker shared tools/*.mjs && pnpm --dir web lint",
+        "typecheck": "tsc --project worker/tsconfig.json && pnpm --dir web exec tsc --noEmit",
         "test": "pnpm --dir web test && node --experimental-strip-types --test worker/tests/*.test.mjs",
-        "check": "oxfmt --check worker tools/*.mjs package.json tsconfig.json wrangler.jsonc && pnpm --dir web format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm deploy:check"
+        "check": "oxfmt --check worker shared tools/*.mjs package.json wrangler.jsonc && pnpm --dir web format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm deploy:check"
     },
     "devDependencies": {
         "@cloudflare/workers-types": "5.20261225.1",

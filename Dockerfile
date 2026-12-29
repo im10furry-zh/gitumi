@@ -9,18 +9,23 @@ COPY web/package.json ./web/
 RUN pnpm --filter @gitumi/web install --frozen-lockfile
 COPY web/index.html web/vite.config.ts web/tsconfig.json ./web/
 COPY web/src/ ./web/src/
-RUN pnpm --dir web build
+COPY shared/ ./shared/
+COPY tools/assets.mjs ./tools/
+COPY LICENSE THIRD_PARTY_NOTICES.txt ./
+RUN pnpm build
 
 FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS server
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY *.go LICENSE THIRD_PARTY_NOTICES.txt ./
+COPY cmd/gitumi/ ./cmd/gitumi/
+COPY internal/server/ ./internal/server/
+COPY web/embed.go ./web/
 COPY --from=web /src/web/dist ./web/dist
 ARG TARGETOS
 ARG TARGETARCH
 RUN mkdir /data && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -buildvcs=false -trimpath -ldflags="-s -w" -o /gitumi .
+    go build -buildvcs=false -trimpath -ldflags="-s -w" -o /gitumi ./cmd/gitumi
 
 FROM scratch
 LABEL org.opencontainers.image.title="Gitumi" \
@@ -31,7 +36,7 @@ LABEL org.opencontainers.image.title="Gitumi" \
 COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=server /gitumi /gitumi
 COPY --from=server --chown=65532:65532 /data /data
-COPY gitlab.com.yaml /etc/gitumi/gitlab.com.yaml
+COPY config/gitlab.com.yaml /etc/gitumi/gitlab.com.yaml
 ENV GITUMI_ADDR=0.0.0.0:8787 GITUMI_DB=/data/gitumi.db GITUMI_SOURCES=/etc/gitumi/gitlab.com.yaml
 USER 65532:65532
 EXPOSE 8787

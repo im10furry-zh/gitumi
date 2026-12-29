@@ -5,10 +5,10 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { pack, trackWidths } from "../src/masonry.ts"
+import { pack, trackWidths } from "../src/features/feed/masonry.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
-import { valid, keyFor, summary, filter, rangeDefaults, byChanges, byRange, trend } from "../src/model.ts"
+import { valid, keyFor, summary, filter, rangeDefaults, byChanges, byRange, trend } from "../src/lib/model.ts"
 
 const sample = ["open", "merged", "closed"].map((state, i) => ({
     number: i + 1,

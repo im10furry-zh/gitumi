@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useMemo, memo } from "react"
 import { createRoot } from "react-dom/client"
 import { useDebouncedValue } from "@tanstack/react-pacer"
 import { RefreshCw } from "lucide-react"
-import { useUI, useDiff, useFields } from "./store"
+import { useUI, useDiff, useFields } from "./app/store"
 import {
     filter,
     summary,
@@ -20,30 +20,30 @@ import {
     rangeDefaults,
     periods,
     type Feed,
-} from "./model"
-import { Details, Controls, Waterfall, Empty } from "./Flow"
-import { Header, Profile, Notice } from "./ui"
-import { useRoutes } from "./router"
-import { bootFeed, useMetadata } from "./seo"
-import { routeLogin } from "./links"
-import { gitlab } from "./source"
-import { useLocale, useTheme } from "./preferences"
-import { Stats } from "./Stats"
-import { Timeline } from "./Timeline"
+} from "./lib/model"
+import { Details, Controls, Waterfall, Empty } from "./features/feed/Flow"
+import { Header, Profile, Notice } from "./components/Shell"
+import { useRoutes } from "./app/router"
+import { bootFeed, useMetadata } from "./app/seo"
+import { routeLogin } from "./lib/links"
+import { gitlab } from "./lib/source"
+import { useLocale, useTheme } from "./app/preferences"
+import { Stats } from "./features/stats/Stats"
+import { Timeline } from "./features/timeline/Timeline"
 import "@fontsource-variable/inter/index.css"
-import "./style.css"
-import "./responsive.css"
-import "./art.css"
-import "./fonts.css"
-import "./motion.css"
-import "./personal.css"
-import "./masonry.css"
-import "./axis.css"
-import "./contributions.css"
-import { designVars, restoreDesigns, useDesign } from "./appearance"
-import { PictureLayer } from "./Picture"
-const ThemeEditor = lazy(() => import("./ThemeEditor"))
-const StarStudio = lazy(() => import("./StarStudio"))
+import "./styles/base.css"
+import "./styles/responsive.css"
+import "./styles/art.css"
+import "./styles/fonts.css"
+import "./styles/motion.css"
+import "./features/appearance/personal.css"
+import "./features/feed/masonry.css"
+import "./features/timeline/axis.css"
+import "./features/stats/contributions.css"
+import { designVars, restoreDesigns, useDesign } from "./features/appearance/appearance"
+import { PictureLayer } from "./features/appearance/Picture"
+const ThemeEditor = lazy(() => import("./features/appearance/ThemeEditor"))
+const StarStudio = lazy(() => import("./features/stars/StarStudio"))
 
 const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
     const { tab, sort, query, days, repo, status, range, set, busy, load } = useFields(

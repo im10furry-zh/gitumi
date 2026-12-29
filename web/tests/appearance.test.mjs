@@ -7,11 +7,11 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
-import { readYaml, asYaml, assetsFor } from "../src/themeYaml.ts"
-import { defaults, pictureDefaults, accentColors, parseDesign } from "../src/design.ts"
-import { activities } from "../src/activity.ts"
-import { parseHash } from "../src/links.ts"
-import { series, nearestDay } from "../src/charts.ts"
+import { readYaml, asYaml, assetsFor } from "../src/features/appearance/themeYaml.ts"
+import { defaults, pictureDefaults, accentColors, parseDesign } from "../src/features/appearance/design.ts"
+import { activities } from "../src/features/timeline/activity.ts"
+import { parseHash } from "../src/lib/links.ts"
+import { series, nearestDay } from "../src/features/stars/charts.ts"
 
 test("themes round-trip without embedding photos in the YAML", () => {
     const skin = {

@@ -16,9 +16,9 @@ SOURCES = {
     "JP": "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f",
 }
 src = Path(__file__).resolve().parents[1] / "web" / "src"
-folder = src / "fonts"
+folder = src / "assets" / "fonts"
 folder.mkdir(exist_ok=True)
-text = "".join(f.read_text(encoding="utf-8") for f in sorted(src.glob("*.ts*")))
+text = "".join(f.read_text(encoding="utf-8") for f in sorted(src.rglob("*.ts*")))
 glyphs = set(map(ord, re.findall(r"[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]", text)))
 glyphs.update(map(ord, "年月日週午前後今天昨時間星期分秒中周日一二三四五六月火水木金土"))
 for region, checksum in SOURCES.items():

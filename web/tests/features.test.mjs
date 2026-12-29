@@ -7,7 +7,7 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
-import { detectLocale, localeTools } from "../src/i18n.ts"
+import { detectLocale, localeTools } from "../src/i18n/index.ts"
 import {
     routeFor,
     routeLogin,
@@ -17,9 +17,9 @@ import {
     starHash,
     initialChart,
     uniqueRepos,
-} from "../src/links.ts"
-import { kindName, repositoryGroups, series, lineDomain, percent } from "../src/charts.ts"
-import { filter } from "../src/model.ts"
+} from "../src/lib/links.ts"
+import { kindName, repositoryGroups, series, lineDomain, percent } from "../src/features/stars/charts.ts"
+import { filter } from "../src/lib/model.ts"
 
 test("browser locale resolution and fallback", () => {
     assert.equal(detectLocale(["zh-Hant-HK"]), "zh-TW")

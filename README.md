@@ -59,11 +59,13 @@ docker run -d --name gitumi --restart unless-stopped \
   -e GITUMI_USER=vitejs/vite gitumi:1.0.0
 ```
 
-To build from source, run `docker compose up -d --build` in the repository root.
+For the latest features, including Issues and optional GitHub sign-in, build from `main` with `docker compose up -d --build` in the repository root. The v1.0.0 images predate these additions.
 
 Open [localhost:8787](http://127.0.0.1:8787/). Gitumi stores SQLite data in `/data`. To share the site, put the loopback port behind an HTTPS reverse proxy and set `GITUMI_PUBLIC_URL` to your public origin.
 
 ## Optional GitHub sign-in
+
+Anonymous feeds show cached line counts. Gitumi fetches missing counts when you open a card, sort by changes or filter by lines. If the provider limits these requests, the tab remembers the retry time across reloads. The rest of the feed stays available.
 
 Anonymous browsing works out of the box. To let visitors use their own [GitHub API allowance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), [register an OAuth App](https://github.com/settings/applications/new) with the callback URL `https://your-site.example/oauth/github/callback`. In Workers, set `GITUMI_OAUTH_CLIENT_ID` and store `GITUMI_OAUTH_CLIENT_SECRET` as a secret. In Compose, pass both values through the server environment and set `GITUMI_PUBLIC_URL` to the exact HTTPS origin.
 

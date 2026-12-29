@@ -18,7 +18,7 @@ import {
     feedPath,
     hasNextPage,
 } from "../src/lib/requests.ts"
-import { Changes, knownChanges, canPreload, detailBatch } from "../src/lib/changes.ts"
+import { Changes, knownChanges, canPreload, detailBatch, publicRetry } from "../src/lib/changes.ts"
 import { cachedCatalog, readCatalog, cachedStar, loadStars, samples } from "../src/lib/starRequests.ts"
 import { keyFor } from "../../shared/api.ts"
 
@@ -140,13 +140,59 @@ test("rate limit pauses only change lookups and never resubmits the entire queue
     await assert.rejects(api("diff/test"), RequestError)
 })
 
-test("two automatic previews, four-item batches and a separate priority for the open detail", async (t) => {
+test("anonymous visits only preload snapshot data and honor the public retry time across reloads", async (t) => {
+    const feed = fixture()
+    assert.ok(!feed.items.some((p) => canPreload(p, feed)))
+    assert.ok(!canPreload(feed.items[0], { ...feed, retryAt: Date.now() / 1000 + 300 }, true))
+    const saved = new Map()
+    const before = globalThis.window
+    globalThis.window = {
+        sessionStorage: {
+            getItem: (key) => saved.get(key),
+            setItem: (key, v) => saved.set(key, v),
+            removeItem: (key) => saved.delete(key),
+        },
+    }
+    const now = Date.now()
+    t.mock.method(Date, "now", () => now)
+    const fetch = t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response(null, { status: 429, headers: { "retry-after": "70" } }),
+    )
+    const first = changes()
+    let restored
+    try {
+        await first.queue.detail(feed, feed.items[0])
+        assert.deepEqual([...saved.values()], [String(first.paused())])
+        restored = changes()
+        assert.equal(restored.paused(), first.paused())
+        await restored.queue.detail(feed, feed.items[1])
+        assert.equal(fetch.mock.callCount(), 1)
+        Date.now.mock.mockImplementation(() => now + 72000)
+        assert.equal(publicRetry(), 0)
+        assert.equal(saved.size, 0)
+        Object.defineProperty(globalThis.window, "sessionStorage", {
+            get() {
+                throw new Error("disabled")
+            },
+        })
+        assert.equal(publicRetry(), 0)
+    } finally {
+        if (before === undefined) delete globalThis.window
+        else globalThis.window = before
+        first.queue.reset()
+        restored?.queue.reset()
+    }
+})
+
+test("two signed-in previews, four-item batches and a separate priority for the open detail", async (t) => {
     const feed = fixture()
     const p = feed.items[0],
         urgent = feed.items.at(-1)
     const { queue, data } = changes()
     assert.deepEqual(
-        feed.items.filter((item) => canPreload(item, feed)),
+        feed.items.filter((item) => canPreload(item, feed, true)),
         feed.items.slice(0, 2),
     )
     const pending = Promise.withResolvers()

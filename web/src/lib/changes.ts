@@ -7,10 +7,34 @@
 
 import { keyFor, type PR, type Feed, type Diff } from "../../../shared/api.ts"
 import { api, RequestError, MemoryCache, onRequestReset } from "./requests.ts"
-import { gitlab } from "./source.ts"
+import { gitlab, storageSuffix } from "./source.ts"
+import { sessionState } from "../features/github/session.ts"
 
 export const detailBatch = 4
-export const canPreload = (p: PR, feed: Feed) => !gitlab && (feed.items[0] === p || feed.items[1] === p)
+// Anonymous viewers share one upstream budget. Use existing snapshot data
+// until they open a card or explicitly filter or sort by lines changed.
+export const canPreload = (p: PR, feed: Feed, signedIn = !!sessionState().login) =>
+    signedIn && !gitlab && !feed.retryAt && (feed.items[0] === p || feed.items[1] === p)
+
+// Only the anonymous retry timestamp survives reloads. No request path,
+// repository, user or authorized session data goes into browser storage.
+const retryKey = "gitumi-public-diff-retry" + storageSuffix
+export function publicRetry(until?: number) {
+    if (sessionState().login || typeof window === "undefined") return 0
+    try {
+        const storage = window.sessionStorage
+        const value = until ?? Number(storage.getItem(retryKey))
+        const now = Date.now() / 1000
+        if (Number.isSafeInteger(value) && value > now && value <= now + 86400) {
+            if (until !== undefined) storage.setItem(retryKey, String(value))
+            return value
+        }
+        if (value) storage.removeItem(retryKey)
+    } catch {
+        // Storage can be disabled. The in-memory cooldown is still enforced.
+    }
+    return 0
+}
 
 const recent = new MemoryCache<Diff>(256, 5 * 60_000)
 onRequestReset(() => recent.clear())
@@ -58,6 +82,7 @@ export class Changes {
     private unavailable = new WeakSet<PR>()
     constructor(state: State) {
         this.state = state
+        this.pause(publicRetry())
     }
     cancel() {
         this.controller.abort()
@@ -70,6 +95,7 @@ export class Changes {
         clearTimeout(this.timer)
         this.until = 0
         this.state.pause(0)
+        this.pause(publicRetry())
     }
     private pause(until: number) {
         if (until <= this.until) return
@@ -109,8 +135,10 @@ export class Changes {
             })
             .catch((error) => {
                 if (signal.aborted) return
-                if (error instanceof RequestError && error.retryAt) this.pause(error.retryAt)
-                else this.unavailable.add(p)
+                if (error instanceof RequestError && error.retryAt) {
+                    if (error.retryAt > this.until) publicRetry(error.retryAt)
+                    this.pause(error.retryAt)
+                } else this.unavailable.add(p)
             })
             .finally(() => {
                 if (!signal.aborted) this.active.delete(key)

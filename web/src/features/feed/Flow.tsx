@@ -364,10 +364,11 @@ function Repo({ p }: { p: PR }) {
 }
 
 function DiffStats({ p, full = false }: { p: PR; full?: boolean }) {
-    const { t, unit } = useLocale()
+    const { t, unit, locale } = useLocale()
     const feed = useUI((s) => s.feed)!
     const key = keyFor(p)
     const d = useDiff((s) => s.data[key]) ?? feed.changes[key]
+    const until = useDiff((s) => (full && !d ? s.pausedUntil : 0))
     useEffect(() => {
         if (!d && !full) return watchPreview(p, feed)
     }, [p, d, feed, full])
@@ -407,6 +408,14 @@ function DiffStats({ p, full = false }: { p: PR; full?: boolean }) {
                 {full ? unit(p.comments, "comment") : p.comments}
             </span>
             {!gitlab && full && d && <span>{unit(d.review_comments, "inline")}</span>}
+            {!!until && (
+                <span role="status">
+                    <Clock3 size={14} />
+                    {t("改动明细暂缓，可在 {time} 后重试", {
+                        time: new Date(until * 1000).toLocaleTimeString(locale, { hour12: false }),
+                    })}
+                </span>
+            )}
         </div>
     )
 }

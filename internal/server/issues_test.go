@@ -230,16 +230,24 @@ func TestGitLabIssueVisibilityAndRoutes(t *testing.T) {
 		}
 	}
 	w := getResult(h, home)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), home) || !strings.Contains(w.Body.String(), "/org/sub/app/-/issues/1") || strings.Contains(w.Body.String(), "Ticket 2") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `href="`+home+`/1"`) || strings.Contains(w.Body.String(), "Ticket 2") {
 		t.Fatal("bad cached issue SSR")
 	}
-	if w := getResult(h, root+"/sitemap.xml"); !strings.Contains(w.Body.String(), home) {
+	before := calls.Load()
+	for _, path := range []string{home + "/1", root + "/u/dev_1/issues/org/sub%2Fapp/1"} {
+		w := getResult(h, path)
+		html := w.Body.String()
+		if w.Code != 200 || !strings.Contains(html, `<title>Ticket 1 · org/sub/app #1 · Gitumi</title>`) ||
+			!strings.Contains(html, `href="`+u.URL+`/gitlab/org/sub/app/-/issues/1"`) || !strings.Contains(html, `id="initial-issue"`) || calls.Load() != before {
+			t.Fatal("bad local issue detail", path, w.Code)
+		}
+	}
+	if w := getResult(h, root+"/sitemap.xml"); !strings.Contains(w.Body.String(), home+"/1") || strings.Contains(w.Body.String(), home+"/2") || calls.Load() != before {
 		t.Fatal("issues not in sitemap")
 	}
 	if !strings.Contains(w.Body.String(), "/s/team/api/rss/org%2Fsub%2Fapp?type=issues") {
 		t.Fatal("missing encoded GitLab RSS URL")
 	}
-	before := calls.Load()
 	feed := readIssueRSS(t, h, root+"/api/rss/org%2Fsub%2Fapp?type=issues")
 	if len(feed.Items) != 2 || feed.Items[0].Link != u.URL+"/gitlab/org/sub/app/-/issues/1" || calls.Load() != before {
 		t.Fatal("GitLab RSS used the wrong URL or cache")

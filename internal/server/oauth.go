@@ -38,6 +38,7 @@ func oauthHeaders(w http.ResponseWriter) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("X-Robots-Tag", "noindex, nofollow")
 }
 
 // Use the configured public origin behind a proxy. Never derive a redirect
@@ -75,7 +76,6 @@ func (a *app) oauthRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET "+oauthCallback, func(w http.ResponseWriter, r *http.Request) {
 		oauthHeaders(w)
-		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		shell, err := fs.ReadFile(web.Files(), "index.html")
 		if err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)

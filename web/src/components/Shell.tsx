@@ -48,6 +48,7 @@ import { apiURL, avatarURL, gitlab, source, sources, targetPath, parseTarget, re
 import { useFeedback } from "../lib/clipboard"
 import { GitHubSession } from "../features/github/GitHubSession"
 import { ReadmeButton } from "./Repository"
+import { Biography } from "./Biography"
 import { themes, type Theme, type Feed, type summary } from "../lib/model"
 import { Landscape } from "../features/appearance/Landscape"
 import { useLocale, useTheme } from "../app/preferences"
@@ -717,7 +718,11 @@ export const Profile = memo(function Profile({
                             </button>
                         )}
                     </h1>
-                    <p>{bio?.trim() || feed.user.name || t("GitHub 公开贡献")}</p>
+                    <Biography
+                        key={login.toLowerCase()}
+                        text={bio?.trim() || feed.user.name || t("GitHub 公开贡献")}
+                        animate={!!bio?.trim()}
+                    />
                 </div>
             </div>
             <div className="metrics">

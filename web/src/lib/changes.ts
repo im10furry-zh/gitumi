@@ -6,7 +6,7 @@
  */
 
 import { keyFor, type PR, type Feed, type Diff } from "../../../shared/api.ts"
-import { api, RequestError, MemoryCache, onRequestReset } from "./requests.ts"
+import { api, RequestError, MemoryCache, cacheBudget, onRequestReset } from "./requests.ts"
 import { gitlab, storageSuffix } from "./source.ts"
 import { sessionState } from "../features/github/session.ts"
 
@@ -36,7 +36,7 @@ export function publicRetry(until?: number) {
     return 0
 }
 
-const recent = new MemoryCache<Diff>(256, 5 * 60_000)
+const recent = new MemoryCache<Diff>(256, 5 * 60_000, cacheBudget(0.5))
 onRequestReset(() => recent.clear())
 function combine(old: Diff | undefined, value: Diff): Diff {
     return old ? { ...old, ...value } : value

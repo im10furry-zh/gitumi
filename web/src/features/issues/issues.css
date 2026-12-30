@@ -59,6 +59,16 @@
 .issue-select svg:last-of-type {
     color: var(--muted);
 }
+.issue-choice {
+    min-width: 0;
+}
+.issue-choice > .control {
+    width: 100%;
+    gap: 7px;
+}
+.issue-choice > .control svg {
+    flex-shrink: 0;
+}
 .issue-new {
     white-space: nowrap;
 }
@@ -267,12 +277,26 @@
         grid-column: 1/-1;
         width: 100%;
     }
+    .issue-choice {
+        grid-row: 3;
+    }
+    .issue-choice:nth-child(2) .menu {
+        left: 0;
+        right: auto;
+    }
+    .issue-choice:nth-child(3) .menu {
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+    }
+    .issue-choice > .control,
     .issue-select {
         grid-row: 3;
         justify-content: center;
         font-size: 12px;
         padding-inline: 5px;
     }
+    .issue-choice > .control svg:last-of-type,
     .issue-select svg:last-of-type {
         display: none;
     }

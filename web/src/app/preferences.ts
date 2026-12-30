@@ -7,21 +7,37 @@
 
 import { useSyncExternalStore } from "react"
 import { useUI } from "./store"
-import { detectLocale, toolsByLanguage } from "../i18n"
+import { detectLocale, localeTools, type Locale } from "../i18n"
 import type { Theme } from "../lib/model"
 
 const media = window.matchMedia("(prefers-color-scheme: dark)")
 const systemTheme = (): Theme => (media.matches ? "night" : "day")
 const browserLanguage = () =>
     detectLocale(navigator.languages.length ? navigator.languages : [navigator.language])
+let currentLanguage = browserLanguage()
+const languageListeners = new Set<() => void>()
+const languageSnapshot = () => currentLanguage
+const toolsByLanguage = new Map<Locale, ReturnType<typeof localeTools>>()
+
+function languageChanged() {
+    currentLanguage = browserLanguage()
+    for (const notify of languageListeners) notify()
+}
 
 function subscribeTheme(fn: () => void) {
     media.addEventListener("change", fn)
     return () => media.removeEventListener("change", fn)
 }
 function subscribeLocale(fn: () => void) {
-    window.addEventListener("languagechange", fn)
-    return () => window.removeEventListener("languagechange", fn)
+    if (!languageListeners.size) {
+        currentLanguage = browserLanguage()
+        window.addEventListener("languagechange", languageChanged)
+    }
+    languageListeners.add(fn)
+    return () => {
+        languageListeners.delete(fn)
+        if (!languageListeners.size) window.removeEventListener("languagechange", languageChanged)
+    }
 }
 export function useTheme(override?: Theme | "system") {
     const pref = useUI((s) => s.theme)
@@ -32,6 +48,12 @@ export function useTheme(override?: Theme | "system") {
 
 export function useLocale() {
     const pref = useUI((s) => s.language)
-    const system = useSyncExternalStore(subscribeLocale, browserLanguage)
-    return toolsByLanguage[pref === "auto" ? system : pref]
+    const system = useSyncExternalStore(subscribeLocale, languageSnapshot)
+    const locale = pref === "auto" ? system : pref
+    let tools = toolsByLanguage.get(locale)
+    if (!tools) {
+        tools = localeTools(locale)
+        toolsByLanguage.set(locale, tools)
+    }
+    return tools
 }

@@ -6,6 +6,7 @@ web/dist/
 data/
 !shared/data/
 .env
+.gitumi-admin/
 .DS_Store
 sources.yaml
 sources.yml

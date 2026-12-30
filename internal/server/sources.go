@@ -140,6 +140,7 @@ func (s *Server) mountSources(a *app, path string) (http.Handler, error) {
 		spec.GitLab[i] = src
 	}
 	a.sources = spec.GitLab
+	a.labs = make(map[string]*app, len(a.sources))
 	root := http.NewServeMux()
 	for _, src := range a.sources {
 		file := setting("GITUMI_DB", "gitumi.db")
@@ -168,6 +169,7 @@ func (s *Server) mountSources(a *app, path string) (http.Handler, error) {
 		if !sub.validSubject(src.Default) {
 			return nil, fmt.Errorf("invalid GitLab default for %s", src.ID)
 		}
+		a.labs[src.ID] = sub
 		root.Handle(sub.prefix()+"/", http.StripPrefix(sub.prefix(), sub.routes()))
 	}
 	root.Handle("/", a.routes())

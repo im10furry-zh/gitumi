@@ -10,6 +10,7 @@
         "run_worker_first": ["/*", "!/assets/*"],
     },
     "d1_databases": [{ "binding": "DB" }],
+    "triggers": { "crons": ["*/15 * * * *"] },
     "vars": {
         "GITUMI_USER": "im10furry-zh",
     },

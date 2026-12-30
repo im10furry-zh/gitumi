@@ -17,7 +17,6 @@ export function useFeedEntrance(subject: string) {
         if (!main || !motionAllowed()) return
         const cards = main.querySelector<HTMLElement>(".result-pane > .waterfall")
         const nodes = new Set<HTMLElement>()
-        const top = window.scrollY
         const enter = (node: HTMLElement, role: string, delay: number) => {
             if (nodes.has(node)) return
             nodes.add(node)
@@ -29,44 +28,38 @@ export function useFeedEntrance(subject: string) {
         if (identity) enter(identity, "profile", 0)
         if (metrics) enter(metrics, "profile", 36)
 
-        // Virtuoso inserts measured rows after the dashboard commit. Observe
-        // only that short initial mount, before a fully opaque frame can paint.
+        // Use the order of the first virtual rows instead of reading their
+        // geometry. A layout read here forces every new SVG to be measured
+        // again before Virtuoso's ResizeObserver runs.
         let first = 0
         const reveal = () => {
-            if (
-                !cards?.isConnected ||
-                !motionAllowed() ||
-                window.scrollY !== top ||
-                document.documentElement.dataset.swap
-            )
-                return
-            const fresh = [...cards.querySelectorAll<HTMLElement>("article")].filter(
-                (node) => !nodes.has(node),
-            )
-            if (!fresh.length) return
-            const bounds = cards.getBoundingClientRect()
-            const visible = fresh
-                .map((node) => ({ node, rect: node.getBoundingClientRect() }))
-                .filter(({ rect }) => rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0)
-            if (!visible.length) return
-            const now = Number(document.timeline.currentTime ?? performance.now())
-            first ||= now
-            const elapsed = now - first
-            for (const { node, rect } of visible) {
-                const x = (rect.left - bounds.left) / Math.max(1, bounds.width)
-                const y = (rect.top - bounds.top) / Math.max(1, window.innerHeight - bounds.top)
-                enter(node, "card", Math.max(0, Math.min(145, 12 + 82 * x + 112 * y) - elapsed))
+            if (!cards?.isConnected || document.documentElement.dataset.swap) return
+            const now = performance.now()
+            const columns = cards.children
+            for (let lane = 0; lane < columns.length; lane++) {
+                const rows = columns[lane].querySelectorAll<HTMLElement>("article")
+                for (let index = 0; index < Math.min(rows.length, 4); index++) {
+                    if (nodes.has(rows[index])) continue
+                    first ||= now
+                    const delay = 12 + (82 * lane) / columns.length + 58 * index
+                    enter(rows[index], "card", Math.max(0, Math.min(145, delay) - (now - first)))
+                }
             }
         }
         const observer = new MutationObserver(reveal)
+        function stop() {
+            observer.disconnect()
+            window.removeEventListener("scroll", stop)
+        }
         if (cards) {
             observer.observe(cards, { childList: true, subtree: true })
+            window.addEventListener("scroll", stop, { passive: true })
             reveal()
         }
-        const stop = window.setTimeout(() => observer.disconnect(), 180)
+        const limit = window.setTimeout(stop, 200)
         const cleanup = () => {
-            observer.disconnect()
-            window.clearTimeout(stop)
+            stop()
+            window.clearTimeout(limit)
             nodes.forEach((node) => {
                 delete node.dataset.entrance
                 node.style.removeProperty("--entry-delay")

@@ -115,6 +115,8 @@ export const messages: Record<string, readonly [string, string, string]> = {
     "搜索 PR": ["Search PRs", "搜尋 PR", "PR を検索"],
     "搜索 PR、#编号…": ["Search PRs, #ID…", "搜尋 PR、#編號…", "PR、#番号…"],
     清空搜索: ["Clear search", "清除搜尋", "検索をクリア"],
+    筛选选项: ["Filter options", "篩選選項", "選択肢を絞り込む"],
+    无匹配选项: ["No matches", "沒有符合的選項", "該当する項目がありません"],
     选择仓库: ["Choose repository", "選擇儲存庫", "リポジトリを選択"],
     全部仓库: ["All repos", "全部儲存庫", "すべて"],
     时间与改动量筛选: ["Filter dates and changes", "時間與改動量篩選", "期間と変更行数で絞り込む"],

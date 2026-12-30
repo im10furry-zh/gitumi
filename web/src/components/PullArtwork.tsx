@@ -48,15 +48,40 @@ const languageColors: Record<string, string> = {
 }
 
 const fontFamily = artFont("en")
-const measuring = document.createElement("canvas").getContext("2d")!
-const listenToFonts = (fn: () => void) => {
-    document.fonts.addEventListener("loadingdone", fn)
-    return () => document.fonts.removeEventListener("loadingdone", fn)
+const canvas = document.createElement("canvas")
+canvas.width = canvas.height = 1
+const measuring = canvas.getContext("2d")!
+let lastFont = ""
+const inter = '700 64px "Inter Variable"'
+let ready = document.fonts.check(inter, "Aa123")
+const waiting = new Set<() => void>()
+
+// All visible cards share one font request. Checking document.fonts for
+// each mounted SVG can trigger style recalculation during scroll.
+if (!ready) {
+    void document.fonts.load(inter, "Aa123").then(
+        () => {
+            ready = true
+            for (const notify of waiting) notify()
+            waiting.clear()
+        },
+        () => waiting.clear(),
+    )
 }
-const fontStatus = () => document.fonts.check('700 64px "Inter Variable"', "Aa123")
+const listenToFonts = (fn: () => void) => {
+    if (!ready) waiting.add(fn)
+    return () => {
+        waiting.delete(fn)
+    }
+}
+const fontStatus = () => ready
 
 export function width(text: string, size: number, bold = false) {
-    measuring.font = (bold ? "700 " : "400 ") + size + "px " + fontFamily
+    const font = (bold ? "700 " : "400 ") + size + "px " + fontFamily
+    if (font !== lastFont) {
+        measuring.font = font
+        lastFont = font
+    }
     return measuring.measureText(text).width
 }
 
@@ -80,7 +105,11 @@ function titleLines(p: PR, ready: boolean, limit: number) {
     const rows: string[] = []
     for (let i = 0; i < limit && text; i++) {
         const available = (ready ? 812 : 754) + (i >= 2 && limit > 3 ? 225 : 0) - (i === 0 ? prefixWidth : 0)
-        if (i === limit - 1 || width(text, 64, true) <= available) {
+        if (width(text, 64, true) <= available) {
+            rows.push(text)
+            break
+        }
+        if (i === limit - 1) {
             rows.push(clip(text, available, 64, true))
             break
         }

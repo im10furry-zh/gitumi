@@ -6,7 +6,18 @@
  */
 
 import { lazy, Suspense, memo, useEffect, useMemo, useRef, useState } from "react"
-import { excerpt, pack, trackCount, trackWidths, lineLimit, showsExtra } from "./masonry"
+import {
+    excerpt,
+    pack,
+    trackCount,
+    trackWidths,
+    lineLimit,
+    showsExtra,
+    initialRows,
+    needsWarmup,
+    warmMeasurements,
+    type Excerpt,
+} from "./masonry"
 import { useDesign } from "../appearance/appearance"
 import { Virtuoso } from "react-virtuoso"
 import {
@@ -33,6 +44,7 @@ import {
     SlidersHorizontal,
 } from "lucide-react"
 import { Avatar, Github, Popup, Option } from "../../components/Shell"
+import { FilterOptions } from "../../components/FilterOptions"
 import { useUI, useDiff, watchPreview, useFields } from "../../app/store"
 import { PullArtwork } from "../../components/PullArtwork"
 import { closePull, openPull, selectTimeline } from "../../app/router"
@@ -260,15 +272,11 @@ export function Controls({ counts, repos }: { counts: Record<Status, number>; re
                                 {t("排除机器人")}
                             </Option>
                         )}
-                        {repos.map((r) => (
-                            <Option
-                                key={r}
-                                chosen={repo === r}
-                                onClick={() => switchView(() => set({ repo: r }), "dashboard")}
-                            >
-                                {r}
-                            </Option>
-                        ))}
+                        <FilterOptions
+                            items={repos}
+                            value={repo}
+                            change={(name) => switchView(() => set({ repo: name }), "dashboard")}
+                        />
                     </Popup>
                     <Popup
                         className={"range " + (active ? "filtered" : "")}
@@ -431,8 +439,7 @@ function Labels({ p }: { p: PR }) {
     )
 }
 
-function MasonryText({ p, spread }: { p: PR; spread: number }) {
-    const data = excerpt(p)
+function MasonryText({ data, spread }: { data: Excerpt; spread: number }) {
     const { table, paragraphs } = data
     const extra = showsExtra(spread)
     if (!paragraphs.length && !(table && extra)) return null
@@ -483,11 +490,12 @@ const Card = memo(function Card({ p }: { p: PR }) {
     const masonry = layout === "grid"
     const spread = useDesign((s) => s.active?.design.spread ?? 100)
     const body = desc && !masonry ? description(p.body) : ""
-    const depth = masonry ? excerpt(p).depth : undefined
+    const data = useMemo(() => (masonry ? excerpt(p) : undefined), [masonry, p])
+    const depth = data?.depth
     const style = useUI((s) => (s.layout === "list" ? "classic" : s.card))
     const story =
-        desc && masonry ? (
-            <MasonryText p={p} spread={spread} />
+        desc && data ? (
+            <MasonryText data={data} spread={spread} />
         ) : body ? (
             <p style={{ WebkitLineClamp: lines(p, diff) }}>{body}</p>
         ) : null
@@ -620,12 +628,28 @@ export const Waterfall = memo(function Waterfall({ items }: { items: PR[] }) {
     const n = layout !== "grid" ? 1 : trackCount(width, gap)
     const fontSize = appearance?.fontSize ?? (size <= 870 ? 13 : 13.6)
     const widths = useMemo(() => trackWidths(width, gap, n, spread), [width, gap, n, spread])
+    const compact = preview && spread >= 50
+    // Only stage a new subject. Never shrink an already scrollable list
+    // while filters, pagination or background refreshes are in progress.
+    const [warming, setWarming] = useState(() => n > 1 && needsWarmup(items, desc, compact))
+    useEffect(() => {
+        if (!warming) return
+        return warmMeasurements(items, desc, compact, () => setWarming(false))
+    }, [items, desc, compact, warming])
     const columns = useMemo(
         () =>
             n === 1
                 ? [items]
-                : pack(items, { widths, gap, fontSize, spread, preview, descriptions: desc, labels: tags }),
-        [n, items, widths, gap, fontSize, spread, preview, desc, tags],
+                : pack(warming ? items.slice(0, initialRows) : items, {
+                      widths,
+                      gap,
+                      fontSize,
+                      spread,
+                      preview,
+                      descriptions: desc,
+                      labels: tags,
+                  }),
+        [n, items, widths, gap, fontSize, spread, preview, desc, tags, warming],
     )
     if (!items.length) return <Empty />
     return (
@@ -641,10 +665,11 @@ export const Waterfall = memo(function Waterfall({ items }: { items: PR[] }) {
                 <Virtuoso
                     key={layout + n + "-" + i}
                     useWindowScroll
+                    initialItemCount={Math.min(col.length, layout === "list" ? 9 : 1)}
                     data={col}
                     computeItemKey={itemKey}
                     defaultItemHeight={layout === "list" ? 90 : preview ? 380 : 290}
-                    increaseViewportBy={260}
+                    increaseViewportBy={n > 1 ? 128 : 260}
                     itemContent={render}
                 />
             ))}

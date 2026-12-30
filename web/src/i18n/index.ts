@@ -87,10 +87,6 @@ export function localeTools(locale: Locale) {
     }
 }
 
-export const toolsByLanguage = Object.fromEntries(
-    (["en", "zh-CN", "zh-TW", "ja"] as const).map((key) => [key, localeTools(key)]),
-) as Record<Locale, ReturnType<typeof localeTools>>
-
 const region = (locale: Locale) => (locale === "zh-TW" ? "TC" : locale === "ja" ? "JP" : "SC")
 export const artFont = (locale: Locale) =>
     `'Inter Variable', 'Noto UI ${region(locale)}', Arial, 'Microsoft YaHei', sans-serif`

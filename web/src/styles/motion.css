@@ -5,6 +5,46 @@
  *   See the LICENSE file in the project root for details.
  */
 
+.bio {
+    position: relative;
+}
+.bio-typing {
+    display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .app[data-motion="on"] .identity .bio:has(.bio-typing[data-typed]) {
+        color: transparent;
+    }
+    .app[data-motion="on"] .bio-typing[data-typed] {
+        position: absolute;
+        inset: 0;
+        color: var(--sub);
+        pointer-events: none;
+        user-select: none;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+    }
+    .bio-typing::before {
+        content: attr(data-typed);
+    }
+    .bio-typing::after {
+        content: "";
+        display: inline-block;
+        width: 2px;
+        height: 1em;
+        margin-inline: 1px -3px;
+        border-radius: 1px;
+        background: var(--accent);
+        vertical-align: -0.13em;
+        transition: opacity 220ms ease-out;
+    }
+    .bio-typing[data-done]::after {
+        opacity: 0;
+    }
+}
+
 @keyframes fade-in {
     from {
         opacity: 0;

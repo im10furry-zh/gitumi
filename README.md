@@ -63,6 +63,35 @@ For the latest features, including Issues and optional GitHub sign-in, build fro
 
 Open [localhost:8787](http://127.0.0.1:8787/). Gitumi stores SQLite data in `/data`. To share the site, put the loopback port behind an HTTPS reverse proxy and set `GITUMI_PUBLIC_URL` to your public origin.
 
+<a id="feishu"></a>
+
+## Feishu notifications
+
+Site owners can use `/admin` to follow public pull requests, merge requests and issues for a developer or project. Projects also support milestones every 100 stars. Forks are counted separately. The console is off by default. GitHub sign-in grants no admin privileges.
+
+**Cloudflare** — From a trusted terminal in the deployed source checkout, use Node.js 24 or later and replace the example URL with the exact HTTPS origin. Append `--name=your-worker` if the Worker has a different name from `gitumi`.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec wrangler login
+node tools/admin.mjs cloudflare https://gitumi.example
+```
+
+**Docker** — Build from `main` behind an HTTPS reverse proxy. Replace `172.18.0.1` with the proxy IP seen by the container. Preserve the original Host and have the proxy overwrite `X-Forwarded-Proto` and `X-Forwarded-For` with the connection protocol and real client address.
+
+```sh
+node tools/admin.mjs docker https://gitumi.example --proxy=172.18.0.1
+docker compose -f compose.yaml -f .gitumi-admin/compose.yaml up -d --build --force-recreate
+```
+
+Save the admin token shown once in your terminal. Setup generates an independent random token and encryption key and writes the token digest and key to Worker Secrets or Compose Secrets. Keep this command out of CI. Protect and back up `.gitumi-admin/` and use both Compose files on subsequent Docker updates. Append `--reset-token` to the initialization command to revoke sessions and replace only the login token. Recreate the container for Docker. Losing the encryption key requires reconnecting the bots.
+
+1. Add a [Feishu custom bot](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot) and enable signature verification. Sign in at `/admin`, enter a label, webhook and signing secret, and test the connection. Enter the six-digit code sent to the group to confirm.
+2. Choose a subject and event types. The first collection sets a baseline. Gitumi checks every 15 minutes and can send changes on detection or in a daily digest at 09:00 UTC+8. Short-lived changes between polls may be missed. Resuming a paused subscription starts with new activity.
+3. A deployment owner can alternatively preconfigure one bot through `GITUMI_FEISHU_WEBHOOK` and preferably `GITUMI_FEISHU_SECRET` as secrets. Only this path permits an unsigned bot. Changing the destination pauses associated rules. Provisioning alone sends no messages. Docker also accepts these secrets as files using the `_FILE` suffix.
+
+Access is limited to `GITUMI_PUBLIC_URL` and requires `GITUMI_ADMIN_ENABLED=true`, `GITUMI_ADMIN_TOKEN_HASH` and `GITUMI_NOTIFY_KEY`. Login permits five consecutive failures per source in 15 minutes. Confirmation codes expire after five minutes. Connection tests are limited to one per bot per minute and ten per site per hour. Credentials entered in the console are stored encrypted. The API returns configuration status only. Keep request bodies, cookies and Feishu URLs out of logs and traces.
+
 ## Optional GitHub sign-in
 
 Anonymous feeds show cached line counts. Gitumi fetches missing counts when you open a card, sort by changes or filter by lines. If the provider limits these requests, the tab remembers the retry time across reloads. The rest of the feed stays available.

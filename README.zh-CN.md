@@ -63,6 +63,35 @@ docker run -d --name gitumi --restart unless-stopped \
 
 打开 [localhost:8787](http://127.0.0.1:8787/)。SQLite 数据保存在 `/data`。对外开放时，将网站域名通过 HTTPS 反向代理到本机端口，并把 `GITUMI_PUBLIC_URL` 设为公开访问地址。
 
+<a id="feishu"></a>
+
+## 飞书通知
+
+站长可以在 `/admin` 订阅公开开发者或项目的 PR、MR 和 Issue 动态。项目还可订阅每满 100 颗 Star 的提醒，Fork 单独计算。管理端默认关闭，普通 GitHub 登录不提供管理权限。
+
+**Cloudflare**　在可信终端打开已部署站点的源码目录，使用 Node.js 24 或更高版本。把示例域名换成本站实际的 HTTPS 地址。如果 Worker 名称不是 `gitumi`，在初始化命令后加 `--name=实际名称`。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec wrangler login
+node tools/admin.mjs cloudflare https://gitumi.example
+```
+
+**Docker**　使用 `main` 的源码和 HTTPS 反代。把 `172.18.0.1` 换成容器实际看到的反代 IP。反代须保留原始 Host，覆盖 `X-Forwarded-Proto` 和 `X-Forwarded-For`，只转发真实客户端地址。
+
+```sh
+node tools/admin.mjs docker https://gitumi.example --proxy=172.18.0.1
+docker compose -f compose.yaml -f .gitumi-admin/compose.yaml up -d --build --force-recreate
+```
+
+保存终端仅显示一次的管理令牌。首次初始化生成独立随机令牌和通知密钥，向 Worker Secrets 或 Compose Secrets 写入令牌校验值与通知密钥。不要在 CI 里运行初始化命令。Docker 更新时继续使用上面的两个 Compose 文件，保护并备份 `.gitumi-admin/`。如需重置登录令牌，在初始化命令后加 `--reset-token`。旧会话随即失效，Docker 需重建容器。保留通知密钥，丢失后需要重新接入机器人。
+
+1. 在飞书群内添加[自定义机器人](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot?lang=zh-CN)，打开签名校验。登录本站 `/admin`，填写机器人备注、Webhook 和签名密钥，点击「保存并测试」。输入群内收到的六位验证码确认接入。
+2. 选择订阅对象和接收类型。首次采集只建基线，此后每 15 分钟检查一次。可选发现后发送或每天 09:00（UTC+8）汇总。轮询可能遗漏两轮之间的短暂变化。暂停后恢复仅处理新动态。
+3. 也可由部署者通过机密变量 `GITUMI_FEISHU_WEBHOOK` 预置一个机器人，建议同时设置 `GITUMI_FEISHU_SECRET`。只有这种方式允许不配置签名。更换地址会暂停关联规则。预置本身不会发消息。Docker 可以用同名加 `_FILE` 的变量挂载凭据文件。
+
+管理入口限于 `GITUMI_PUBLIC_URL`，要求 `GITUMI_ADMIN_ENABLED=true`、`GITUMI_ADMIN_TOKEN_HASH` 和 `GITUMI_NOTIFY_KEY`。同一来源 15 分钟内最多连续失败 5 次。验证码有效期 5 分钟，连接测试每台机器人每分钟 1 次、全站每小时 10 次。网页提交的机器人凭据加密后保存，接口只返回配置状态。请勿在访问日志或追踪系统中记录请求体、Cookie 或飞书 Webhook。
+
 ## 可选的 GitHub 登录
 
 匿名浏览时，卡片先显示已缓存的改动行数。打开详情、按改动量排序或筛选时，再补齐缺少的数据。若明细请求受限，标签页会记住可重试的时间，刷新后也不会重复请求，动态流仍可浏览。

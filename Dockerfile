@@ -7,7 +7,7 @@ RUN npm install -g pnpm@12.23.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY web/package.json ./web/
 RUN pnpm --filter @gitumi/web install --frozen-lockfile
-COPY web/index.html web/vite.config.ts web/tsconfig.json ./web/
+COPY web/index.html web/admin.html web/vite.config.ts web/tsconfig.json ./web/
 COPY web/src/ ./web/src/
 COPY shared/ ./shared/
 COPY tools/assets.mjs ./tools/

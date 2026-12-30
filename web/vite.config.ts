@@ -10,12 +10,14 @@ import react from "@vitejs/plugin-react"
 
 const server = "http://127.0.0.1:8787"
 export default defineConfig({
+    build: { rolldownOptions: { input: ["index.html", "admin.html"] } },
     plugins: [
         react(),
         {
             name: "local-source-list",
             apply: "serve",
-            async transformIndexHtml() {
+            async transformIndexHtml(_html, { path }) {
+                if (path === "/admin.html") return
                 try {
                     const response = await fetch(server + "/api/sources", {
                         signal: AbortSignal.timeout(1000),

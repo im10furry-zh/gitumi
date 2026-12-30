@@ -17,7 +17,8 @@ import (
 // Server owns the database handles for GitHub and all configured GitLab instances.
 type Server struct {
 	http.Handler
-	stores []*store
+	stores            []*store
+	stopNotifications func()
 }
 
 // Open constructs the site from the deployment's environment.
@@ -44,6 +45,7 @@ func Open() (*Server, error) {
 	if err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
+	s.mountAdmin(a)
 	return s, nil
 }
 
@@ -58,6 +60,10 @@ func (s *Server) openStore(path string) (*store, error) {
 
 // Close releases every opened SQLite database, including partially started sites.
 func (s *Server) Close() error {
+	if s.stopNotifications != nil {
+		s.stopNotifications()
+		s.stopNotifications = nil
+	}
 	var err error
 	for _, db := range s.stores {
 		err = errors.Join(err, db.Close())

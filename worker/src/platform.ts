@@ -20,6 +20,12 @@ export interface Env {
     GITUMI_TOKEN?: string
     GITUMI_OAUTH_CLIENT_ID?: string
     GITUMI_OAUTH_CLIENT_SECRET?: string
+    GITUMI_ADMIN_ENABLED?: string
+    GITUMI_ADMIN_TOKEN_HASH?: string
+    GITUMI_NOTIFY_KEY?: string
+    GITUMI_NOTIFY_PREVIOUS_KEY?: string
+    GITUMI_FEISHU_WEBHOOK?: string
+    GITUMI_FEISHU_SECRET?: string
     GITUMI_GITLAB_URL?: string
     GITUMI_GITLAB_DEFAULT?: string
     GITUMI_THEME?: string

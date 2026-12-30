@@ -342,11 +342,13 @@ type githubIssue struct {
 	State, Title, Body string
 	Labels             []struct{ Name string }
 	Repository         githubVisibility
-	Repo               string    `json:"repository_url"`
-	PullRequest        *struct{} `json:"pull_request"`
-	Created            string    `json:"created_at"`
-	Updated            string    `json:"updated_at"`
-	Closed             string    `json:"closed_at"`
+	Repo               string `json:"repository_url"`
+	PullRequest        *struct {
+		Merged string `json:"merged_at"`
+	} `json:"pull_request"`
+	Created string `json:"created_at"`
+	Updated string `json:"updated_at"`
+	Closed  string `json:"closed_at"`
 }
 
 func (a *app) githubIssues(ctx context.Context, q issueQuery, p *issuePage) error {

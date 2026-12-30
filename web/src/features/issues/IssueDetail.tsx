@@ -12,14 +12,14 @@ import { useLocale } from "../../app/preferences"
 import { useUI } from "../../app/store"
 import { Avatar, Github } from "../../components/Shell"
 import { ManualCopy } from "../../components/ShareMenu"
-import { api, MemoryCache, onRequestReset, RequestError } from "../../lib/requests"
+import { api, MemoryCache, cacheBudget, onRequestReset, RequestError } from "../../lib/requests"
 import { useFeedback } from "../../lib/clipboard"
 import { dismissDialog } from "../../lib/motion"
 import { remote } from "../../lib/source"
 import { statuses } from "../../lib/model"
 import { belongsTo, issueApi, issueKey, issuePath, issueURL, type ListedIssue, type Reference } from "./model"
 
-const cache = new MemoryCache<Issue>(6, 60000)
+const cache = new MemoryCache<Issue>(6, 60000, cacheBudget(0.75))
 onRequestReset(() => cache.clear())
 
 const Markdown = lazy(() => import("../../components/Markdown"))

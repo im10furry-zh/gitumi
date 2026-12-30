@@ -7,6 +7,8 @@
 
 import type { Feed } from "../../../shared/api.ts"
 import { requestData } from "../features/github/session.ts"
+import { MemoryCache, cacheBudget } from "./memory.ts"
+export { MemoryCache, cacheBudget } from "./memory.ts"
 
 const resets = new Set<() => void>()
 export function onRequestReset(reset: () => void) {
@@ -19,37 +21,6 @@ export function clearRequestCache() {
     documents.clear()
     feeds.clear()
     for (const reset of resets) reset()
-}
-
-// Public responses are scoped to this page. Never put API payloads in the
-// persisted Zustand preferences, IndexedDB or the browser's Cache Storage.
-export class MemoryCache<T> {
-    private entries = new Map<string, { value: T; expires: number }>()
-    private capacity: number
-    private ttl: number
-    constructor(capacity: number, ttl: number) {
-        this.capacity = capacity
-        this.ttl = ttl
-    }
-    get(key: string) {
-        const row = this.entries.get(key)
-        if (!row) return
-        this.entries.delete(key)
-        if (row.expires <= Date.now()) return
-        this.entries.set(key, row)
-        return row.value
-    }
-    set(key: string, value: T) {
-        this.entries.delete(key)
-        this.entries.set(key, { value, expires: Date.now() + this.ttl })
-        if (this.entries.size > this.capacity) this.entries.delete(this.entries.keys().next().value!)
-    }
-    delete(key: string) {
-        this.entries.delete(key)
-    }
-    clear() {
-        this.entries.clear()
-    }
 }
 
 export function retryTime(headers: Headers, provided?: number) {
@@ -71,7 +42,7 @@ export class RequestError extends Error {
 
 type Flight = { controller: AbortController; listeners: number; promise: Promise<unknown> }
 const flights = new Map<string, Flight>()
-const documents = new MemoryCache<unknown>(8, 120_000)
+const documents = new MemoryCache<unknown>(8, 120_000, cacheBudget(2.25))
 
 async function read(path: string, signal: AbortSignal) {
     const response = await requestData(path, signal)
@@ -153,7 +124,8 @@ export function feedPath(name: string, mode: LoadMode, current: Feed | null) {
     return "feed/" + encodeURIComponent(name) + suffix
 }
 
-const feeds = new MemoryCache<Feed>(4, 60_000)
+// Keep small recent subjects warm without retaining several large timelines.
+const feeds = new MemoryCache<Feed>(4, 60_000, cacheBudget(3))
 export const cachedFeed = (name: string) => feeds.get(name.toLowerCase())
 export function rememberFeed(feed: Feed) {
     const key = feed.user.login.toLowerCase()

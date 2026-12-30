@@ -6,7 +6,7 @@
  */
 
 import { apiURL, gitlab } from "../../lib/source.ts"
-import type { connect } from "./direct.ts"
+import type { connect, DirectResponse } from "./direct.ts"
 
 type Client = Awaited<ReturnType<typeof connect>>
 type State = { pending: boolean; login?: string; error?: string }
@@ -33,7 +33,7 @@ export function clientID() {
     return id && /^[a-zA-Z0-9._-]{1,128}$/.test(id) ? id : ""
 }
 
-export function requestData(path: string, signal?: AbortSignal): Promise<Response> {
+export function requestData(path: string, signal?: AbortSignal): Promise<DirectResponse> {
     if (client && !gitlab) return client.read(path, signal)
     return fetch(apiURL(path), { signal })
 }

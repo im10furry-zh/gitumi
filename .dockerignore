@@ -25,6 +25,7 @@ internal/server/*_test.go
 !web/
 !web/embed.go
 !web/index.html
+!web/admin.html
 !web/package.json
 !web/vite.config.ts
 !web/tsconfig.json

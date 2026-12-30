@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 
 type app struct {
 	lab         *gitLab
+	labs        map[string]*app
 	sources     []sourceConfig
 	db          *store
 	gh          github
@@ -418,6 +420,7 @@ func (a *app) routes() http.Handler {
 		http.ServeFileFS(w, r, files, "licenses.txt")
 	})
 	a.pages(mux, files)
-	mux.Handle("GET /assets/", http.FileServer(http.FS(files)))
+	assets, _ := fs.Sub(files, "assets")
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(assets))))
 	return mux
 }

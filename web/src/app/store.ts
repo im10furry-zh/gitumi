@@ -6,6 +6,7 @@
  */
 
 import { parseTarget, storageSuffix } from "../lib/source"
+import type { Issue } from "../../../shared/api"
 import {
     api,
     cachedFeed,
@@ -77,6 +78,8 @@ interface UI extends Settings {
     retryAt?: number
     failedSubject?: string
     selected: PR | null
+    issueTarget?: Pick<Issue, "repo" | "number">
+    selectedIssue?: Issue
     set: (x: Partial<UI>) => void
     reset: () => void
     load: (name: string, mode?: LoadMode) => Promise<void>
@@ -155,6 +158,7 @@ export const useUI = create<UI>()(
                             feed,
                             recent,
                             login: user,
+                            ...(change ? { issueTarget: undefined, selectedIssue: undefined } : {}),
                             busy: false,
                             loadingSubject: undefined,
                             selected:

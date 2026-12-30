@@ -7,7 +7,16 @@
 
 import { switchView, switchArtwork } from "../lib/motion"
 import { useEffect } from "react"
-import { pagePath, prPath, routeFor, routeLogin, shareUrl, starHash, type StarChart } from "../lib/links"
+import {
+    issuePath,
+    pagePath,
+    prPath,
+    routeFor,
+    routeLogin,
+    shareUrl,
+    starHash,
+    type StarChart,
+} from "../lib/links"
 import { excludeBots, type PR, type Tab } from "../lib/model"
 import { useUI } from "./store"
 import { prepareIssuePage } from "./seo"
@@ -18,10 +27,22 @@ function applyHash() {
     if (location.hash === "#history")
         history.replaceState(null, "", pagePath(ui.login, "timeline") + "?view=sync")
     const route = routeFor(new URL(location.href))
-    if (route.tab === "issues" && ui.tab === "issues" && !ui.selected) return
+    if (route.tab === "issues") {
+        const target = route.issue
+        if (target && location.hash.startsWith("#issue/"))
+            history.replaceState(history.state, "", issuePath(ui.login, target))
+        if (ui.tab === "issues" && !ui.selected) {
+            // Returning to the list must preserve its scroll offset and filters.
+            if (target?.repo !== ui.issueTarget?.repo || target?.number !== ui.issueTarget?.number)
+                ui.set({ issueTarget: target, selectedIssue: undefined })
+            return
+        }
+    }
     const update = {
         tab: route.tab,
         selected: null,
+        issueTarget: route.tab === "issues" ? route.issue : undefined,
+        selectedIssue: undefined,
         error: "",
         ...(route.tab === "timeline" ? { syncView: !!route.sync } : {}),
     }
@@ -111,8 +132,11 @@ function transitionFor(a: Tab, b: Tab) {
 
 export function openIssues(path: string) {
     const url = new URL(path, location.origin)
-    if (location.pathname === url.pathname && useUI.getState().tab === "issues") {
-        location.hash = url.hash
+    const ui = useUI.getState()
+    if (ui.tab === "issues" && routeLogin(url)?.toLowerCase() === ui.login.toLowerCase()) {
+        if (url.href === location.href) return
+        history.pushState({ fromIssueList: !ui.issueTarget }, "", path)
+        applyHash()
         return
     }
     history.pushState(null, "", path)
@@ -137,7 +161,7 @@ export function navigate(tab: Tab) {
     history.pushState(null, "", path)
     switchView(
         () => {
-            ui.set({ tab, selected: null, error: "" })
+            ui.set({ tab, selected: null, issueTarget: undefined, selectedIssue: undefined, error: "" })
             window.scrollTo(0, 0)
         },
         transitionFor(ui.tab, tab),

@@ -16,8 +16,10 @@ import {
     issueURL,
     joinPages,
     parseIssue,
+    readInitialIssue,
     selectIssues,
 } from "../src/features/issues/model.ts"
+import { parseHash, routeFor, routeLogin } from "../src/lib/links.ts"
 
 const item = {
     repo: "team/app",
@@ -109,8 +111,8 @@ test("state counts, labels, authors and repository queries combine on issue resu
 
 test("issue links contain both the repository and the number, including GitLab subgroups", () => {
     const link = issuePath("alice", item)
-    assert.equal(link, "/u/alice/issues#issue/team/app/3")
-    assert.equal(issuePath(item.repo, item), "/r/team/app/issues#issue/team/app/3")
+    assert.equal(link, "/u/alice/issues/team/app/3")
+    assert.equal(issuePath(item.repo, item), "/r/team/app/issues/3")
     assert.deepEqual(parseIssue("#issue/team/app/3", "alice"), { repo: "team/app", number: 3 })
     assert.deepEqual(parseIssue("#issue/team/group/app/4", "team/group/app", true), {
         repo: "team/group/app",
@@ -143,12 +145,89 @@ test("direct Issue lookup needs an unambiguous project and a valid ID", () => {
     }
 })
 
-test("issue hashes, direct links and navigation stay on the Issues tab", async () => {
-    const { parseHash, routeFor } = await import("../src/lib/links.ts")
+test("issue hashes, direct links and navigation stay on the Issues tab", () => {
     assert.equal(parseHash("#issue/team/tools/142").tab, "issues")
-    assert.equal(routeFor(new URL("https://example.test/u/alice/issues")).tab, "issues")
-    assert.equal(
-        routeFor(new URL("https://example.test/r/team/tools/issues#issue/team/tools/142")).tab,
-        "issues",
-    )
+    const url = (path) => new URL(path, "https://example.test")
+    const expected = { tab: "issues", issue: { repo: "team/tools", number: 142 } }
+    for (const path of [
+        "/u/alice/issues/team/tools/142",
+        "/u/alice/issues/team/tools/142?source=rss",
+        "/u/alice/issues#issue/team/tools/142",
+        "/r/team/tools/issues#issue/team/tools/142",
+        "/r/team/tools/issues/142",
+        "/r/team/tools/issues/142#comment",
+        "/r/team/tools/issues/142#issue/other/project/123",
+    ])
+        assert.deepEqual(routeFor(url(path)), expected, path)
+    for (const path of [
+        "/u/alice/issues",
+        "/r/team/tools/issues",
+        "/u/alice/issues/142",
+        "/u/team%2Ftools/issues/team/tools/142",
+        "/u/alice/issues/org/%00/2",
+        "/u/alice/issues/other/org/app/2",
+        "/r/team/tools/issues#issue/other/project/142",
+        "/r/team/tools/issues/other/project/142",
+        "/r/team/tools/issues/0",
+        "/r/team/tools/issues/2147483648",
+    ])
+        assert.deepEqual(routeFor(url(path)), { tab: "issues" }, path)
+})
+
+test("nested GitLab issue paths round-trip the instance, subject and repository", () => {
+    const lab = { id: "work", name: "GitLab", url: "https://team.example/self" }
+    const issue = { repo: "group/team/project", number: 31 }
+    for (const [login, path] of [
+        ["alice_1", "/s/work/u/alice_1/issues/group/team%2Fproject/31"],
+        [issue.repo, "/s/work/r/group/team%2Fproject/issues/31"],
+    ]) {
+        assert.equal(issuePath(login, issue, lab), path)
+        const url = new URL(path, "https://example.test")
+        assert.equal(routeLogin(url, lab), login)
+        assert.deepEqual(routeFor(url, lab), { tab: "issues", issue })
+    }
+    const old = new URL("https://example.test/s/work/u/alice_1/issues#issue/group/team/project/31")
+    assert.deepEqual(routeFor(old, lab), { tab: "issues", issue })
+})
+
+test("an embedded issue is used only once and must match both the subject and route", () => {
+    const previous = globalThis.document
+    let node
+    globalThis.document = { getElementById: (id) => (id === "initial-issue" ? node : null) }
+    const read = (login, row, target = item) => {
+        node = {
+            textContent: typeof row === "string" ? row : JSON.stringify(row),
+            remove() {
+                node = null
+            },
+        }
+        const value = readInitialIssue(login, target)
+        assert.equal(node, null)
+        assert.equal(readInitialIssue(login, target), undefined)
+        return value
+    }
+    try {
+        assert.deepEqual(read("alice", item), item)
+        assert.deepEqual(read("team/app", item), item)
+        const preview = { ...item, long: true }
+        assert.deepEqual(read("alice", preview), preview)
+        assert.equal(read("bob", item), undefined)
+        assert.equal(read("other/app", item), undefined)
+        assert.equal(read("alice", item, cross), undefined)
+        assert.equal(read("alice", item, later), undefined)
+        for (const row of [
+            "broken",
+            "null",
+            { ...item, author: "" },
+            { ...item, state: "merged" },
+            { ...item, merged: "" },
+            { ...item, long: "false" },
+            { ...item, labels: null },
+            { ...item, updated: "invalid" },
+        ])
+            assert.equal(read("alice", row), undefined)
+    } finally {
+        if (previous === undefined) delete globalThis.document
+        else globalThis.document = previous
+    }
 })

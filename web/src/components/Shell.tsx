@@ -63,7 +63,7 @@ import {
 } from "../features/appearance/appearance"
 import { PictureLayer } from "../features/appearance/Picture"
 import { navigate, openIssues } from "../app/router"
-import { pagePath } from "../lib/links"
+import { issuePath, pagePath } from "../lib/links"
 
 function Subscribe() {
     const { t } = useLocale()
@@ -252,9 +252,10 @@ function Account() {
         const value = parseTarget(name || instance.default || login, instance)
         if (!value) useUI.getState().set({ error: t("请输入用户名或 owner/repo") })
         else {
-            const base = targetPath(value.name, value.instance)
-            const hash = typeof value.issue === "number" ? "#issue/" + value.name + "/" + value.issue : ""
-            const path = value.issue ? base + "/issues" + hash : base
+            const path =
+                typeof value.issue === "number"
+                    ? issuePath(value.name, { repo: value.name, number: value.issue }, value.instance)
+                    : targetPath(value.name, value.instance) + (value.issue ? "/issues" : "")
             if (value.instance.id !== source.id) location.assign(path)
             else if (value.issue) openIssues(path)
             else void load(value.name)

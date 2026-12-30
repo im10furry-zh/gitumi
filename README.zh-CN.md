@@ -71,11 +71,18 @@ docker run -d --name gitumi --restart unless-stopped \
 
 Gitumi 只读公开数据，不申请额外权限。服务端通过 PKCE 流程交换一次授权码，返回用户令牌后不保存。登录后，当前标签页直接向 GitHub 发送授权请求。令牌和登录期间的快照只在内存中保留，不写入 Cookie、站点数据库或浏览器持久存储。退出、刷新或关闭标签页会清除本地会话。要撤销应用授权，请到 [GitHub 设置](https://github.com/settings/applications)。反向代理不要记录回调查询参数或令牌响应。
 
+## 搜索与分享预览
+
+Gitumi 会在首屏 HTML 中生成标题、摘要、规范网址、RSS 链接和结构化数据。开发者、仓库、PR、MR 和 Issue 都可以直接分享。例如，[vitejs/vite#24653](https://gitumi.im10furry.cn/r/vitejs/vite/issues/24653) 会直接打开议题，旧的 `#issue/…` 链接也能继续使用。
+
+站点会自动生成 [robots.txt](https://gitumi.im10furry.cn/robots.txt) 和[站点地图](https://gitumi.im10furry.cn/sitemap.xml)。每个 GitLab 实例都有独立的 `/s/<id>/sitemap.xml`。地图仅列出该数据源配置的默认账号或仓库，以及缓存中可用的公开记录，不列出访客的搜索历史。
+
 ## 配置
 
 | 变量 | 用途 |
 | --- | --- |
 | `GITUMI_USER` | 首页默认展示的 GitHub 用户名或 `owner/repo`。 |
+| `GITUMI_PUBLIC_URL` | 规范网址、分享预览和站点地图使用的公开站点地址，例如 `https://gitumi.example`。默认使用请求来源。 |
 | `GITUMI_TOKEN` | 可选的服务端 GitHub 令牌，只授予读取公开数据所需的权限。 |
 | `GITUMI_SOURCES` | Docker 容器内挂载的 [GitLab 实例配置文件](config/sources.example.yaml)路径。 |
 | `GITUMI_GITLAB_URL` 和 `GITUMI_GITLAB_DEFAULT` | Workers 版可添加一个允许公开访问的自部署 GitLab，分别填写 HTTPS 地址和默认账号或项目。 |

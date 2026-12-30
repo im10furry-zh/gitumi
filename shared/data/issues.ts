@@ -30,6 +30,54 @@ const bodyKey = (api: Platform, name: string, page: number) =>
     issueBodyPrefix + api.source.url + ":" + name.toLowerCase() + ":" + page
 const absent = () => new ApiError("未找到对应的 Issue", 404)
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const listKey = (name: string, page: number) => "issues:v2:" + name.toLowerCase() + ":page:" + page
+
+// HTML and sitemaps may read an existing public page without initiating a search.
+export async function cachedIssues(api: Platform, name: string) {
+    const saved = await api.store.get<IssuePage>(listKey(name, 1))
+    const age = saved ? Date.now() - Date.parse(saved.at) : NaN
+    if (
+        !saved ||
+        saved.page !== 1 ||
+        saved.warning ||
+        saved.retryAt ||
+        !Number.isFinite(age) ||
+        age < 0 ||
+        age >= ttl * 1000
+    )
+        return
+    const project = name.includes("/")
+    const items = saved.items.filter(
+        (p) =>
+            same(project ? p.repo : p.author, name) &&
+            validProject(p.repo, api.lab) &&
+            Number.isSafeInteger(p.number) &&
+            p.number > 0,
+    )
+    return { ...saved, items }
+}
+
+export async function publicIssue(
+    api: Platform,
+    name: string,
+    repo: string,
+    number: number,
+    first?: IssuePage,
+) {
+    const row = first?.items.find((i) => i.number === number && same(i.repo, repo))
+    if (row && first) {
+        if (!row.long) return row
+        const full = await fromList(api, name, first.page, repo, number, row.updated).catch(() => undefined)
+        return full?.items[0] ?? row
+    }
+    const data = await issues(api, name, new URLSearchParams({ repo, number: String(number) }))
+    const issue = data.items.find(
+        (i) =>
+            i.number === number && same(i.repo, repo) && same(name.includes("/") ? i.repo : i.author, name),
+    )
+    if (!issue) throw absent()
+    return issue
+}
 
 // The UI sorts by update time. Give the first screen priority, reserving
 // space for shorter rows so one large description cannot evict every other entry.
@@ -315,8 +363,9 @@ export async function issues(api: Platform, name: string, params: URLSearchParam
         )
         if (saved) return saved
     }
-    const scope = repo ? "detail:" + repo + ":" + number : "page:" + page
-    const key = (repo ? "issues:" : "issues:v2:") + name.toLowerCase() + ":" + scope.toLowerCase()
+    const key = repo
+        ? "issues:" + name.toLowerCase() + ":detail:" + repo.toLowerCase() + ":" + number
+        : listKey(name, page)
     let failure: ApiError | undefined
     const result = await api.cached(
         key,

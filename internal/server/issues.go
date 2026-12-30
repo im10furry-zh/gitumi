@@ -231,20 +231,33 @@ func (a *app) issues(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, page)
 }
 
-// Both JSON and RSS requests use the same validated page, lock and quota.
 func (a *app) issueData(w http.ResponseWriter, r *http.Request, q issueQuery) (issuePage, bool) {
+	page, status, err := a.readIssuePage(r.Context(), q)
+	if err == nil {
+		return page, true
+	}
+	if err == errQuota {
+		limited(w, page.RetryAt)
+	} else {
+		fail(w, status, err.Error())
+	}
+	return issuePage{}, false
+}
+
+// HTML, JSON and RSS share the same validation, per-subject locks and quotas.
+func (a *app) readIssuePage(ctx context.Context, q issueQuery) (issuePage, int, error) {
 	if q.fromPage > 0 {
 		if detail, ok := a.db.issueFromList(q); ok {
-			return detail, true
+			return detail, http.StatusOK, nil
 		}
 	}
 	key := q.key()
 	if a.graphIssues(q) {
 		key = q.subject
 	}
-	release, err := a.requests.acquire(r.Context(), "issues:"+key)
+	release, err := a.requests.acquire(ctx, "issues:"+key)
 	if err != nil {
-		return issuePage{}, false
+		return issuePage{}, http.StatusRequestTimeout, err
 	}
 	defer release()
 	prev, fresh := a.db.cachedIssues(q)
@@ -254,18 +267,17 @@ func (a *app) issueData(w http.ResponseWriter, r *http.Request, q issueQuery) (i
 		prev, fresh = issuePage{}, false
 	}
 	if fresh {
-		return prev, true
+		return prev, http.StatusOK, nil
 	}
 	page := issuePage{Page: q.page, Items: []issue{}}
 	if a.lab != nil {
-		err = a.labIssues(r.Context(), q, &page)
+		err = a.labIssues(ctx, q, &page)
 	} else {
-		err = a.githubIssues(r.Context(), q, &page)
+		err = a.githubIssues(ctx, q, &page)
 	}
 	if err == errMissing || err == errProject || err == errIssue || err == nil && q.number != 0 && len(page.Items) != 1 {
 		_, _ = a.db.Exec("DELETE FROM issue_pages WHERE key=?", q.key())
-		fail(w, 404, errIssue.Error())
-		return issuePage{}, false
+		return issuePage{}, http.StatusNotFound, errIssue
 	}
 	if err != nil {
 		var until int64
@@ -283,13 +295,12 @@ func (a *app) issueData(w http.ResponseWriter, r *http.Request, q issueQuery) (i
 		if prev.At != "" && (err == errQuota || err == errNetwork) {
 			prev.Warning = err.Error()
 			prev.RetryAt = until
-			return prev, true
-		} else if err == errQuota {
-			limited(w, until)
-		} else {
-			fail(w, 502, err.Error())
+			return prev, http.StatusOK, nil
 		}
-		return issuePage{}, false
+		if err == errQuota {
+			return issuePage{RetryAt: until}, http.StatusTooManyRequests, err
+		}
+		return issuePage{}, http.StatusBadGateway, err
 	}
 
 	sort.SliceStable(page.Items, func(i, j int) bool { return newer(page.Items[i].Created, page.Items[j].Created) })
@@ -304,10 +315,9 @@ func (a *app) issueData(w http.ResponseWriter, r *http.Request, q issueQuery) (i
 		page.Partial = true
 	}
 	if err = a.db.saveIssues(q, page); err != nil {
-		fail(w, 500, "写入本地数据库失败")
-		return issuePage{}, false
+		return issuePage{}, http.StatusInternalServerError, errors.New("写入本地数据库失败")
 	}
-	return page, true
+	return page, http.StatusOK, nil
 }
 
 func newer(first, second string) bool {

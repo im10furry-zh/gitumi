@@ -7,6 +7,7 @@
 
 import { gitlab } from "../lib/source.ts"
 import { messages } from "./messages.ts"
+export { detectLocale } from "../../../shared/locale.ts"
 
 export const languages = {
     auto: "跟随浏览器",
@@ -18,19 +19,6 @@ export const languages = {
 export type Preference = keyof typeof languages
 export type Locale = Exclude<Preference, "auto">
 const indices = { en: 0, "zh-TW": 1, ja: 2 } as const
-
-export function detectLocale(values: readonly string[]): Locale {
-    for (const entry of values) {
-        const language = entry.toLowerCase().replaceAll("_", "-")
-        const base = language.split("-")[0]
-        if (base === "zh" || base === "yue") {
-            if (language.includes("hans")) return "zh-CN"
-            return base === "yue" || /-(hant|hk|tw|mo)(-|$)/.test(language) ? "zh-TW" : "zh-CN"
-        }
-        if (base === "en" || base === "ja") return base
-    }
-    return "en"
-}
 
 const nouns = {
     comment: ["条评论", "則留言", "コメント"],

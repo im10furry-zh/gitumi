@@ -209,7 +209,7 @@ test("opening Issues or subscribing uses only the issue query and shares its cac
         return Response.json({ total_count: 1, items: [base] })
     })
     const html = await (await request("/r/org/docs/issues")).text()
-    assert.ok(html.includes("org/docs · GitHub Issues"))
+    assert.ok(html.includes("<title>org/docs · Issues · Gitumi</title>"))
     assert.ok(html.includes("org%2Fdocs?type=issues"))
     assert.equal(calls, 0)
     const page = await (await request("/api/issues/org%2Fdocs?page=1")).json()

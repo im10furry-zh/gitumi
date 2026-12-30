@@ -65,10 +65,10 @@ export const messages: Record<string, readonly [string, string, string]> = {
         "GitHub 公開貢獻",
         "GitHub の公開コントリビューション",
     ],
-    "当前范围内，已合并数 ÷ PR 总数": [
-        "Merged PRs divided by total PRs in this view",
-        "目前範圍內已合併數 ÷ PR 總數",
-        "表示中のマージ済 PR 数 ÷ PR 合計",
+    "已合并数 ÷ 已加载的 PR 总数": [
+        "Merged PRs divided by all loaded PRs",
+        "已合併數 ÷ 已載入的 PR 總數",
+        "マージ済みの PR 数 ÷ 読み込んだ PR の総数",
     ],
     关闭: ["Close", "關閉", "閉じる"],
     全部: ["All", "全部", "すべて"],

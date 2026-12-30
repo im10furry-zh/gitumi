@@ -8,7 +8,17 @@
 import { pack, trackWidths } from "../src/features/feed/masonry.ts"
 import test from "node:test"
 import assert from "node:assert/strict"
-import { valid, keyFor, summary, filter, rangeDefaults, byChanges, byRange, trend } from "../src/lib/model.ts"
+import {
+    valid,
+    keyFor,
+    statusCounts,
+    summary,
+    filter,
+    rangeDefaults,
+    byChanges,
+    byRange,
+    trend,
+} from "../src/lib/model.ts"
 
 const sample = ["open", "merged", "closed"].map((state, i) => ({
     number: i + 1,
@@ -33,6 +43,22 @@ test("search, sort and status totals", () => {
     assert.deepEqual(numbers(filter(sample, "", 0, "", "comments", now)), [3, 2, 1])
     assert.equal(summary(sample).ratio, "33.3%")
     assert.equal(summary([]).ratio, "—")
+})
+test("status counts follow the result set while the profile describes the loaded feed", () => {
+    const profile = summary(sample)
+    const matches = filter(sample, "a/b", 0, "", "updated", now)
+    assert.deepEqual(statusCounts(matches), { all: 2, open: 0, merged: 1, closed: 1 })
+    assert.deepEqual(statusCounts(matches.filter((p) => p.state === "merged")), {
+        all: 1,
+        open: 0,
+        merged: 1,
+        closed: 0,
+    })
+    assert.deepEqual(statusCounts([]), { all: 0, open: 0, merged: 0, closed: 0 })
+    assert.deepEqual(summary(sample), profile)
+    assert.equal(profile.all, 3)
+    assert.equal(profile.ratio, "33.3%")
+    assert.equal(profile.repos.length, 2)
 })
 test("custom local date ranges are inclusive and support multiple timestamps", () => {
     const opt = { ...rangeDefaults, start: "2026-01-02", end: "2026-01-02" }

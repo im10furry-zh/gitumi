@@ -141,6 +141,9 @@ jobs:
           test "$state" = running/healthy
           url=http://127.0.0.1:8787
           test "$(curl -fsS -o /dev/null -w '%{http_code}' "$url/healthz")" = 204
+          for endpoint in /admin /admin.html /api/admin/state; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$url$endpoint")" = 404
+          done
           curl -fsS "$url/api/sources" | jq -e 'any(.[]; .id == "gitlab")'
           curl -fsS "$url/sitemap.xml" | grep -F '/r/example/demo'
           curl -fsS "$url/licenses" -o "$RUNNER_TEMP/licenses"

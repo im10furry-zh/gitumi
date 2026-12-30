@@ -7,24 +7,17 @@
 
 import { useMemo } from "react"
 import { ChartColumn } from "lucide-react"
-import { trend, statuses, type PR, type summary } from "../../lib/model"
+import { trend, statuses, statusCounts, type PR } from "../../lib/model"
 import { useFields } from "../../app/store"
 import { useLocale } from "../../app/preferences"
 import { ChartTip, useChartCursor } from "../../components/ChartTip"
 import { Contributions } from "./Contributions"
 
-export function Stats({
-    items,
-    stats,
-    now,
-}: {
-    items: PR[]
-    stats: ReturnType<typeof summary>
-    now: number
-}) {
+export function Stats({ items, now }: { items: PR[]; now: number }) {
     const { t, day } = useLocale()
     const { days: period, range } = useFields("days", "range")
     const days = range.axis === "created" ? period : 0
+    const stats = useMemo(() => statusCounts(items), [items])
     const { buckets, step } = useMemo(() => trend(items, now, days), [items, now, days])
     const peak = Math.max(1, ...buckets.map((b) => b.total))
     const { mark, bind } = useChartCursor(buckets.length, t("PR 创建趋势"), true)

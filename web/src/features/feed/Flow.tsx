@@ -61,7 +61,6 @@ import {
     type PR,
     type Sort,
     type Status,
-    type summary,
 } from "../../lib/model"
 
 const icons = { open: GitPullRequest, merged: GitMerge, closed: GitPullRequestClosed }
@@ -150,7 +149,7 @@ function RangeForm() {
     )
 }
 
-export function Controls({ counts, repos }: { counts: ReturnType<typeof summary>; repos: string[] }) {
+export function Controls({ counts, repos }: { counts: Record<Status, number>; repos: string[] }) {
     const { t } = useLocale()
     const { status, sort, days, query, repo, layout, tab, set, range, syncView } = useFields(
         "status",

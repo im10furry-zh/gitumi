@@ -14,6 +14,7 @@ import { useUI, useDiff, useFields, loadDetails, cancelNavigation } from "./app/
 import {
     filter,
     summary,
+    statusCounts,
     byRange,
     byChanges,
     changeSort,
@@ -51,7 +52,7 @@ const StarStudio = lazy(() => import("./features/stars/StarStudio"))
 
 const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
     useFeedEntrance(feed.user.login.toLowerCase())
-    const [issueRows, showIssues] = useState<Issue[]>([])
+    const [issueItems, setIssueItems] = useState<Issue[]>([])
     const { tab, sort, query, days, repo, status, range, set, busy, load } = useFields(
         "tab",
         "sort",
@@ -106,19 +107,20 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
         ? t(periods[days as keyof typeof periods])
         : [range.start || t("不限"), range.end || t("不限")].join(" – ")
     const axes = { created: "创建时间", updated: "更新时间", merged: "合并时间" }
-    const counts = useMemo(() => summary(all), [all])
+    // The profile describes the loaded feed. Filters only affect the results below it.
+    const overview = useMemo(() => summary(feed.items), [feed.items])
+    const counts = useMemo(() => statusCounts(all), [all])
     const timelineMode = tab === "timeline"
     const items = useMemo(
         () => (status === "all" || timelineMode ? all : all.filter((p) => p.state === status)),
         [all, status, timelineMode],
     )
-    const stats = useMemo(() => (items === all ? counts : summary(items)), [items, all, counts])
     return (
         <>
             {tab === "issues" ? (
-                <Profile feed={feed} issues={issueRows} />
+                <Profile feed={feed} issues={issueItems} />
             ) : (
-                <Profile feed={feed} stats={stats} />
+                <Profile feed={feed} stats={overview} />
             )}
             {feed.partial && tab !== "stars" && tab !== "issues" && !snapshots && (
                 <aside className="criteria sample-size">
@@ -143,7 +145,7 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
                         <Issues
                             key={feed.user.login + "-" + (feed.id === 0 ? "summary" : "feed")}
                             feed={feed}
-                            onRows={showIssues}
+                            onItems={setIssueItems}
                         />
                     </Suspense>
                 ) : tab === "stars" ? (
@@ -207,7 +209,7 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
                             ) : tab === "timeline" ? (
                                 <Timeline items={items} />
                             ) : items.length ? (
-                                <Stats items={items} stats={stats} now={now} />
+                                <Stats items={items} now={now} />
                             ) : (
                                 <Empty />
                             )}

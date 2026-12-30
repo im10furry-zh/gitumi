@@ -723,7 +723,7 @@ export const Profile = memo(function Profile({
                 {metrics.map(([label, value, Icon, style]) => (
                     <div
                         key={label}
-                        title={t(!issues && style === "rate" ? "当前范围内，已合并数 ÷ PR 总数" : label)}
+                        title={t(!issues && style === "rate" ? "已合并数 ÷ 已加载的 PR 总数" : label)}
                     >
                         <div>
                             <Icon className={style} size={16} />

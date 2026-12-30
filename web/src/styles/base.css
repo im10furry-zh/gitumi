@@ -318,6 +318,34 @@ nav .active::after {
     font-size: 13px;
     border-radius: 7px;
 }
+.choice-search {
+    width: min(270px, 72vw);
+    max-width: 100%;
+}
+.choice-search label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 4px 2px 6px;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--soft);
+}
+.choice-search input {
+    flex: 1;
+    font-size: 13px;
+}
+.choice-search .option {
+    height: 36px;
+}
+.choice-search .option span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.choice-search .option svg {
+    flex-shrink: 0;
+}
 .option,
 .mobile-menu .menu button {
     padding: 9px 10px;

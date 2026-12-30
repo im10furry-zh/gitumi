@@ -22,7 +22,7 @@ function cells(text: string) {
 // A small read-only table preview. Full Markdown rendering belongs in the
 // detail view. Don't treat escaped pipes or fenced code as table delimiters.
 function tableIn(text: string): Table | undefined {
-    const rows = text.replace(/```[\s\S]*?```/g, "").split("\n")
+    const rows = text.split("\n")
     for (let i = 1; i < rows.length - 1; i++) {
         if (!rows[i].includes("|") || !rows[i].includes("---")) continue
         const separator = cells(rows[i])
@@ -35,7 +35,8 @@ function tableIn(text: string): Table | undefined {
         const head = cells(rows[i - 1])
         if (head.length !== separator.length || head.some((c) => !c || c.length > 25)) continue
         const data: string[][] = []
-        for (const row of rows.slice(i + 1, i + 5)) {
+        for (let j = i + 1; j < Math.min(rows.length, i + 5); j++) {
+            const row = rows[j]
             if (!row.trim() || row.includes("\\|")) break
             const values = cells(row)
             if (values.length !== head.length || values.some((c) => c.length > 48)) break
@@ -45,48 +46,66 @@ function tableIn(text: string): Table | undefined {
     }
 }
 
-const cache = new WeakMap<PR, Excerpt>()
+function cleanBody(body: string) {
+    let text = body
+    if (text.includes("\r")) text = text.replaceAll("\r", "")
+    if (text.includes("<")) {
+        text = text
+            .replace(/<!--[\s\S]*?-->/g, "")
+            .replace(
+                /<\/?(?:img|source|picture|video|a|div|span|br|summary|details|code|p|hr|pre|kbd|sup|sub|strong|em|b)\b[^>]*>/gi,
+                " ",
+            )
+    }
+    if (text.includes(">"))
+        text = text.replace(/^\s*>\s*(?:\[!(?:NOTE|IMPORTANT|WARNING|TIP|CAUTION)\]\s*)?/gim, "")
+    if (text.includes("---") || text.includes("___")) text = text.replace(/^\s*(?:---+|___+)\s*$/gm, "")
+    if (text.includes("](")) {
+        text = text.replace(/!\[[^\]]*\]\([^)]+\)/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    }
+    if (text.includes("#")) text = text.replace(/^#{1,6}\s+.*$/gm, "")
+    if (text.includes("**")) text = text.replaceAll("**", "")
+    return text.trim()
+}
+
 export function excerpt(p: PR): Excerpt {
-    const saved = cache.get(p)
-    if (saved) return saved
-    const text = p.body
-        .replaceAll("\r", "")
-        .replace(/<!--[\s\S]*?-->/g, "")
-        .replace(
-            /<\/?(?:img|source|picture|video|a|div|span|br|summary|details|code|p|hr|pre|kbd|sup|sub|strong|em|b)\b[^>]*>/gi,
-            " ",
-        )
-        .replace(/^\s*>\s*(?:\[!(?:NOTE|IMPORTANT|WARNING|TIP|CAUTION)\]\s*)?/gim, "")
-        .replace(/^\s*(?:---+|___+)\s*$/gm, "")
-        .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
-        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replace(/^#{1,6}\s+.*$/gm, "")
-        .replace(/\*\*/g, "")
-        .trim()
-    const table = tableIn(text)
-    const blocks = text
-        .replace(/```[\s\S]*?(?:```|$)/g, "")
-        .split(/\n\s*\n/)
-        .map((x) => x.trim())
-        .filter((x) => x && !x.startsWith("|") && !/\n[ :|-]*---[ :|-]*\n/.test(x))
-        .map((x) => x.replace(/\s+/g, " "))
-    const size = blocks.join(" ").length
+    const text = cleanBody(p.body)
+    const fenced = text.includes("```")
+    const plain = fenced ? text.replace(/```[\s\S]*?```/g, "") : text
+    const table = plain.includes("|") && plain.includes("---") ? tableIn(plain) : undefined
+    const unterminated = fenced ? plain.indexOf("```") : -1
+    const prose = unterminated >= 0 ? plain.slice(0, unterminated) : plain
+    const paragraphs: string[] = []
+    const threshold = p.comments >= 3 ? 0 : text.includes("`") ? 385 : 510
+    let size = 0
+
+    // Once the depth is known, later blocks cannot change the card or its height.
+    const split = /\n\s*\n/g
+    let start = 0
+    while (start < prose.length) {
+        const separator = split.exec(prose)
+        const block = prose.slice(start, separator?.index).trim()
+        start = separator ? split.lastIndex : prose.length
+        if (!block || block.startsWith("|") || /\n[ :|-]*---[ :|-]*\n/.test(block)) continue
+        const part = block.replace(/\s\s+|[^\S ]/g, " ")
+        size += part.length + (size ? 1 : 0)
+        if (paragraphs.length < 2) paragraphs.push(part.slice(0, 700))
+        if (table || (paragraphs.length === 2 && size >= threshold)) break
+    }
     const depth: Depth = table
         ? "report"
-        : (size >= 510 || (size >= 385 && text.includes("`")) || p.comments >= 3) && blocks.length >= 2
+        : size >= threshold && paragraphs.length === 2
           ? "long"
           : size < 235 || (!p.comments && !p.labels.length && size < 340)
             ? "brief"
             : "normal"
     const maxLines = depth === "brief" ? 2 : depth === "normal" ? 5 : depth === "report" ? 4 : 6
-    const paragraphs = blocks.slice(0, depth === "long" ? 2 : 1).map((s) => s.slice(0, 700))
+    if (depth !== "long" && paragraphs.length > 1) paragraphs.length = 1
     if (depth === "brief" && paragraphs[0]) {
         const sentence = paragraphs[0].match(/^.{24,105}?[.!?。！？](?=\s|$)/u)
         if (sentence) paragraphs[0] = sentence[0]
     }
-    const result = { depth, paragraphs, table, maxLines }
-    cache.set(p, result)
-    return result
+    return { depth, paragraphs, table, maxLines }
 }
 
 // The sorted stream keeps the same width per track while it scrolls. A wider
@@ -111,11 +130,16 @@ export function trackWidths(width: number, gap: number, tracks: number, spread =
 }
 
 function textUnits(text: string) {
+    if (!/[\u0300-\uffff]/.test(text)) return text.length
     let weight = 0
-    for (const c of text) weight += c.charCodeAt(0) > 0x2ff ? 1.85 : 1
+    for (let i = 0; i < text.length; i++) {
+        const code = text.codePointAt(i)!
+        weight += code > 0x2ff ? 1.85 : 1
+        if (code > 0xffff) i++
+    }
     return weight
 }
-export function lineLimit(x: Excerpt, index: number, spread: number) {
+export function lineLimit(x: Pick<Excerpt, "maxLines">, index: number, spread: number) {
     const max = index ? 4 : x.maxLines
     return Math.max(1, Math.round(4 + ((max - 4) * spread) / 100))
 }
@@ -133,25 +157,85 @@ export type Placement = {
     spread: number
 }
 
+// The feed outlives the virtual rows. Cache only the measurements needed to
+// repack it after a filter or resize, so unmounted cards release their text.
+type Measurements = {
+    title: number
+    brief: boolean
+    first: number
+    second: number
+    maxLines: number
+    tableRows: number
+}
+const measurements = new WeakMap<PR, Measurements>()
+
+function measure(p: PR, body: boolean) {
+    let m = measurements.get(p)
+    if (!m) {
+        m = { title: textUnits(p.title), brief: false, first: 0, second: 0, maxLines: 0, tableRows: 0 }
+        measurements.set(p, m)
+    }
+    if (body && !m.maxLines) {
+        const data = excerpt(p)
+        m.brief = data.depth === "brief"
+        m.first = textUnits(data.paragraphs[0] ?? "")
+        m.second = textUnits(data.paragraphs[1] ?? "")
+        m.maxLines = data.maxLines
+        m.tableRows = data.table?.rows.length ?? 0
+    }
+    return m
+}
+
+// The first rows are independent of later placements. Warm only the
+// remaining measurements, in short tasks, before appending the full list.
+export const initialRows = 60
+export function needsWarmup(items: PR[], descriptions: boolean, compact: boolean) {
+    if (items.length <= 160 || (!descriptions && !compact)) return false
+    let unseen = 0
+    for (const p of items) {
+        if ((descriptions || !p.author) && !measurements.get(p)?.maxLines && ++unseen > 100) return true
+    }
+    return false
+}
+
+export function warmMeasurements(items: PR[], descriptions: boolean, compact: boolean, done: () => void) {
+    let index = initialRows
+    let timer: ReturnType<typeof setTimeout>
+    const step = () => {
+        const deadline = performance.now() + 5
+        while (index < items.length) {
+            const p = items[index++]
+            measure(p, descriptions || (compact && !p.author))
+            if (index % 8 === 0 && performance.now() >= deadline) break
+        }
+        if (index < items.length) timer = setTimeout(step, 0)
+        else done()
+    }
+    timer = setTimeout(step, 0)
+    return () => clearTimeout(timer)
+}
+
 export function estimate(p: PR, lane: number, config: Placement) {
     const { widths, preview, descriptions, labels, spread, fontSize } = config
     const w = widths[lane]
-    const previewData = excerpt(p)
-    const { depth, paragraphs, table } = previewData
-    const titleLines = Math.max(1, Math.ceil(textUnits(p.title) / (w / 10)))
-    const rows = Math.min(3 + Math.ceil(spread * 0.03), Math.max(1, Math.ceil((textUnits(p.title) + 6) / 22)))
+    const compact = preview && !p.author && spread >= 50
+    const m = measure(p, descriptions || compact)
+    const titleLines = Math.max(1, Math.ceil(m.title / (w / 10)))
+    const rows = Math.min(3 + Math.ceil(spread * 0.03), Math.max(1, Math.ceil((m.title + 6) / 22)))
     const shift = (rows - 3) * 73 * (rows > 3 ? 1 : spread / 100)
-    const art = 600 + shift - (!p.author && depth === "brief" && spread >= 50 ? 120 : 0)
+    const art = 600 + shift - (compact && m.brief ? 120 : 0)
     let h = preview ? (art * w) / 1200 + 58 : 135 + titleLines * 25
-    if (descriptions && paragraphs.length) {
+    if (descriptions && m.first) {
         h += preview ? 29 : 9
-        for (const [index, text] of paragraphs.entries()) {
-            if (index && !showsExtra(spread)) break
-            const n = Math.ceil((textUnits(text) * fontSize * 0.54) / Math.max(1, w - 39))
-            h += Math.min(n, lineLimit(previewData, index, spread)) * (fontSize * 1.6) + (index ? 10 : 0)
+        const content = Math.max(1, w - 39)
+        const first = Math.ceil((m.first * fontSize * 0.54) / content)
+        h += Math.min(first, lineLimit(m, 0, spread)) * (fontSize * 1.6)
+        if (m.second && showsExtra(spread)) {
+            const second = Math.ceil((m.second * fontSize * 0.54) / content)
+            h += Math.min(second, lineLimit(m, 1, spread)) * (fontSize * 1.6) + 10
         }
     }
-    if (table && descriptions && showsExtra(spread)) h += 14 + (table.rows.length + 1) * 28
+    if (m.tableRows && descriptions && showsExtra(spread)) h += 14 + (m.tableRows + 1) * 28
     if (labels && p.labels.length) h += 34
     return h + config.gap
 }

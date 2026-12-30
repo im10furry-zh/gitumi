@@ -5,100 +5,17 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import type { Feed, Diff } from "../../../../shared/api.ts"
-import { keyFor } from "../../../../shared/api.ts"
 import { github, validAccount } from "../../../../shared/source.ts"
-import {
-    ApiError,
-    requestFailure,
-    type DataStore,
-    type Payload,
-    type Platform,
-} from "../../../../shared/data/client.ts"
+import { ApiError, requestFailure, type Platform } from "../../../../shared/data/client.ts"
 import { query } from "../../../../shared/data/endpoints.ts"
 import { Budget } from "../../../../shared/data/limits.ts"
+import { TabStore } from "./tabStore.ts"
 
-// An authorized tab owns its data. It never writes a personal response to the
-// origin, browser Cache Storage, IndexedDB or the persisted UI preferences.
-class TabStore implements DataStore {
-    private sequence = 0
-    private rows: { name: string; feed: Feed; payload: string }[] = []
-    private values = new Map<string, { expires: number; data: unknown }>()
-    private samples = new Map<string, Map<string, number>>()
-    async get<T>(key: string, stale = false) {
-        const row = this.values.get(key.toLowerCase())
-        if (row && row.expires > Date.now() - (stale ? 86400000 : 0)) return structuredClone(row.data) as T
-    }
-    async put(key: string, data: unknown, ttl = 3600) {
-        this.values.set(key.toLowerCase(), { data: structuredClone(data), expires: Date.now() + ttl * 1000 })
-        if (this.values.size > 256) this.values.delete(this.values.keys().next().value!)
-    }
-    async snapshot(name: string, id?: number) {
-        return this.rows.find((r) => r.name === name.toLowerCase() && (!id || r.feed.id === id))?.feed ?? null
-    }
-    async history(name: string) {
-        return this.rows
-            .filter((r) => r.name === name.toLowerCase())
-            .map(({ feed }) => ({
-                id: feed.id,
-                at: feed.at,
-                count: feed.items.length,
-                open: feed.items.filter((p) => p.state === "open").length,
-                merged: feed.items.filter((p) => p.state === "merged").length,
-                partial: feed.partial,
-            }))
-    }
-    async item(name: string, id: number, key: string) {
-        const p = (await this.snapshot(name, id))?.items.find((p) => keyFor(p) === key)
-        if (!p) return null
-        return { p, d: await this.get<Diff>("changes:" + key) }
-    }
-    async save(name: string, f: Payload, expectedID?: number) {
-        name = name.toLowerCase()
-        const previous = this.rows.find((r) => r.name === name)
-        if (previous && expectedID != null && expectedID !== previous.feed.id) return previous.feed
-        const timestamp = new Date().toISOString()
-        const payload = JSON.stringify(f)
-        if (previous?.payload === payload) {
-            previous.feed = { ...previous.feed, at: timestamp }
-            return previous.feed
-        }
-        const changes: Record<string, Diff> = {}
-        for (const p of f.items) {
-            const key = keyFor(p),
-                d = this.values.get(("changes:" + key).toLowerCase())
-            if (d && d.expires > Date.now()) changes[key] = d.data as Diff
-        }
-        const feed: Feed = { ...f, id: ++this.sequence, at: timestamp, changes }
-        this.rows.unshift({ name, feed, payload })
-        this.rows.length = Math.min(30, this.rows.length)
-        return feed
-    }
-    async observe(repo: string, count: number) {
-        let dates = this.samples.get(repo)
-        if (!dates) {
-            dates = new Map()
-            this.samples.set(repo, dates)
-        }
-        dates.set(new Date().toISOString().slice(0, 10), count)
-        if (this.samples.size > 64) this.samples.delete(this.samples.keys().next().value!)
-    }
-    async observations(repo: string) {
-        return Array.from(this.samples.get(repo) ?? new Map<string, number>(), ([day, count]) => ({
-            day,
-            count,
-        }))
-    }
-    clear() {
-        this.values.clear()
-        this.samples.clear()
-        this.rows = []
-    }
-}
+export type DirectResponse = Pick<Response, "ok" | "headers" | "status" | "json">
 
 type GithubSession = {
     login: string
-    read: (path: string, signal?: AbortSignal) => Promise<Response>
+    read: (path: string, signal?: AbortSignal) => Promise<DirectResponse>
     dispose: () => void
 }
 
@@ -111,6 +28,7 @@ export async function connect(
     const store = new TabStore()
     const budget = new Budget()
     const request = async (path: string, signal?: AbortSignal) => {
+        controller.signal.throwIfAborted()
         if (!path.startsWith("/") || path.startsWith("//")) throw new ApiError("请求失败，请稍后重试", 400)
         const url = new URL("https://api.github.com" + path)
         if (url.origin !== "https://api.github.com" || url.username || url.password)
@@ -155,7 +73,7 @@ export async function connect(
         login: identity.login,
         dispose() {
             controller.abort()
-            store.clear()
+            store.dispose()
             token = ""
         },
         async read(path, signal) {
@@ -179,13 +97,24 @@ export async function connect(
             }
             try {
                 const [route, args] = path.split("?", 2)
-                const result = await query(
+                let result = await query(
                     api,
                     route.split("/").map(decodeURIComponent),
                     new URLSearchParams(args),
                 )
+                if (controller.signal.aborted) {
+                    if (!route.startsWith("history/")) throw new ApiError("GitHub 授权已失效", 401)
+                    result = []
+                }
                 if (result === null) return new Response(null, { status: 204 })
-                return Response.json(result, { headers: { "Cache-Control": "no-store" } })
+                // The data never crosses a network boundary. Avoid serializing and
+                // parsing the complete feed only to hand it to another function.
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: new Headers({ "Cache-Control": "no-store", "Content-Type": "application/json" }),
+                    json: async () => result,
+                }
             } catch (e) {
                 return requestFailure(e)
             }

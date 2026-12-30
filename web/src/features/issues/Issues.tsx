@@ -28,9 +28,10 @@ import type { Feed, Issue, IssuePage } from "../../../../shared/api.ts"
 import { useUI } from "../../app/store"
 import { openIssues } from "../../app/router"
 import { useLocale } from "../../app/preferences"
-import { Avatar } from "../../components/Shell"
+import { Avatar, Option, Popup } from "../../components/Shell"
+import { FilterOptions, longList, caption, type Choice } from "../../components/FilterOptions"
 import { pagePath } from "../../lib/links"
-import { api, MemoryCache, onRequestReset, RequestError } from "../../lib/requests"
+import { api, MemoryCache, cacheBudget, onRequestReset, RequestError } from "../../lib/requests"
 import { sorts, statuses } from "../../lib/model"
 import { switchView } from "../../lib/motion"
 import {
@@ -50,7 +51,7 @@ import {
 import { IssueDetail } from "./IssueDetail"
 import "./issues.css"
 
-const cache = new MemoryCache<IssuePage>(3, 60_000)
+const cache = new MemoryCache<IssuePage>(3, 60_000, cacheBudget(3))
 onRequestReset(() => cache.clear())
 const orders: IssueOrder[] = ["updated", "created", "oldest", "comments"]
 const states = ["all", "open", "closed"] as const
@@ -105,6 +106,8 @@ function Select({
     value,
     title,
     change,
+    items,
+    all,
     children,
 }: {
     icon: ReactNode
@@ -112,14 +115,44 @@ function Select({
     value: string
     title: string
     change: (s: string) => void
-    children: ReactNode
+    items?: Choice[]
+    all?: string
+    children?: ReactNode
 }) {
+    if (items && items.length > longList)
+        return (
+            <Popup
+                label={label}
+                className="issue-choice"
+                button={
+                    <>
+                        {icon}
+                        <span>{title}</span>
+                        <ChevronDown size={14} />
+                    </>
+                }
+            >
+                <Option chosen={!value} onClick={() => change("")}>
+                    {all}
+                </Option>
+                <FilterOptions items={items} value={value} change={change} />
+            </Popup>
+        )
     return (
         <label className="control issue-select">
             {icon}
             <span>{title}</span>
             <ChevronDown size={14} />
             <select aria-label={label} value={value} onChange={(e) => change(e.currentTarget.value)}>
+                {items && <option value="">{all}</option>}
+                {items?.map((item) => {
+                    const name = typeof item === "string" ? item : item[0]
+                    return (
+                        <option key={name} value={name}>
+                            {caption(item)}
+                        </option>
+                    )
+                })}
                 {children}
             </select>
         </label>
@@ -300,26 +333,18 @@ export function Issues({ feed, onItems }: { feed: Feed; onItems: (items: Issue[]
                             label={t(project ? "选择贡献者" : "选择仓库")}
                             title={selected.group || groupLabel}
                             change={(group) => change({ group })}
-                        >
-                            <option value="">{groupLabel}</option>
-                            {groups.map(([name, total]) => (
-                                <option key={name} value={name}>
-                                    {name} · {total}
-                                </option>
-                            ))}
-                        </Select>
+                            items={groups}
+                            all={groupLabel}
+                        />
                         <Select
                             value={selected.label}
                             icon={<Tag size={15} />}
                             label={t("选择标签")}
                             title={selected.label || t("全部标签")}
                             change={(label) => change({ label })}
-                        >
-                            <option value="">{t("全部标签")}</option>
-                            {labels.map((label) => (
-                                <option key={label}>{label}</option>
-                            ))}
-                        </Select>
+                            items={labels}
+                            all={t("全部标签")}
+                        />
                         <Select
                             value={selected.order}
                             icon={<ArrowDownWideNarrow size={16} />}

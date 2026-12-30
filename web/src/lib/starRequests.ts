@@ -6,10 +6,10 @@
  */
 
 import type { Catalog, Feed, StarData, RepoInfo, Diff } from "../../../shared/api.ts"
-import { api, MemoryCache, RequestError, onRequestReset } from "./requests.ts"
+import { api, MemoryCache, cacheBudget, RequestError, onRequestReset } from "./requests.ts"
 
-const catalogs = new MemoryCache<Catalog>(4, 180_000)
-const charts = new MemoryCache<StarData>(24, 180_000)
+const catalogs = new MemoryCache<Catalog>(4, 180_000, cacheBudget(1))
+const charts = new MemoryCache<StarData>(24, 180_000, cacheBudget(1.5))
 
 let retryAfter = 0
 onRequestReset(() => {

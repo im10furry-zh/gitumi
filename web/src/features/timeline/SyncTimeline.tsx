@@ -17,7 +17,8 @@ import {
     RefreshCw,
 } from "lucide-react"
 import { api, useUI } from "../../app/store"
-import { keyFor, statuses, urlFor, type Feed } from "../../lib/model"
+import { statuses, type Feed } from "../../lib/model"
+import { compareSnapshots } from "./comparison"
 import { inPeriod, type Period, visibleStops } from "./calendar"
 import { MonthRail } from "./MonthRail"
 import { sign, noun } from "../../lib/source"
@@ -27,49 +28,30 @@ type Snapshot = { id: number; at: string; count: number; open: number; merged: n
 
 function SyncContents({ entry, previous }: { entry: Snapshot; previous?: Snapshot }) {
     const { t } = useLocale()
-    const login = useUI((s) => s.login)
+    const live = useUI((s) => s.feed)!
     const [page, show] = useState(12)
     const [all, mode] = useState(false)
-    const [pair, store] = useState<[Feed, Feed | undefined]>()
+    const [result, store] = useState<ReturnType<typeof compareSnapshots>>()
     const [error, fail] = useState(false)
     useEffect(() => {
         const controller = new AbortController()
         const read = (id: number) =>
-            api<Feed>(`feed/${encodeURIComponent(login)}?at=${id}`, controller.signal)
+            id === live.id
+                ? live
+                : api<Feed>(`feed/${encodeURIComponent(live.user.login)}?at=${id}`, controller.signal)
         void Promise.all([read(entry.id), previous ? read(previous.id) : undefined])
-            .then((data) => {
-                if (!controller.signal.aborted) store(data)
+            .then(([current, prior]) => {
+                if (!controller.signal.aborted) store(compareSnapshots(current.items, prior?.items))
             })
             .catch(() => {
                 if (!controller.signal.aborted) fail(true)
             })
         return () => controller.abort()
-    }, [entry, previous, login])
-    const changes = useMemo(() => {
-        if (!pair) return []
-        const [current, prior] = pair
-        const tag = (p: Feed["items"][number]) => p.repo + "#" + p.number
-        const last = new Map(prior?.items.map((p) => [tag(p), p]))
-        return current.items.flatMap((p) => {
-            const old = last.get(tag(p))
-            if (!old) return [{ p, note: "新增" }]
-            if (old.state !== p.state) return [{ p, note: statuses[p.state] }]
-            if (
-                old.title !== p.title ||
-                old.body.trim() !== p.body.trim() ||
-                old.comments !== p.comments ||
-                p.updated !== old.updated ||
-                old.labels.join() !== p.labels.join()
-            )
-                return [{ p, note: "更新" }]
-            return []
-        })
-    }, [pair])
-    if (!pair) return <div className="sync-inner">{t(error ? "读取快照失败" : "正在加载…")}</div>
-    const rows =
-        all || !previous || !changes.length
-            ? pair[0].items.map((p) => ({ p, note: statuses[p.state] }))
-            : changes
+    }, [entry.id, previous, live])
+    if (!result) return <div className="sync-inner">{t(error ? "读取快照失败" : "正在加载…")}</div>
+    const { changes } = result
+    const filtered = !all && changes.length > 0
+    const rows = filtered ? changes : result.rows
     return (
         <div className="sync-inner">
             {previous && changes.length > 0 && (
@@ -82,9 +64,9 @@ function SyncContents({ entry, previous }: { entry: Snapshot; previous?: Snapsho
                     </button>
                 </div>
             )}
-            {rows.slice(0, page).map(({ p, note }) => (
-                <a key={keyFor(p)} href={urlFor(p)} target="_blank" rel="noreferrer">
-                    <span className={p.state}>{t(note)}</span>
+            {rows.slice(0, page).map((p) => (
+                <a key={p.key} href={p.url} target="_blank" rel="noreferrer">
+                    <span className={p.state}>{t(filtered ? p.note : statuses[p.state])}</span>
                     <span>
                         <b>
                             {p.repo} {sign}

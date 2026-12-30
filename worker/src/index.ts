@@ -9,7 +9,8 @@ import { ApiError, instances, Platform, type Env } from "./platform.ts"
 import { requestFailure } from "../../shared/data/client.ts"
 import { query } from "../../shared/data/endpoints.ts"
 import { avatar } from "./avatar.ts"
-import { page, rss, sitemap } from "./pages.ts"
+import { page, rss } from "./pages.ts"
+import { robots, sitemap } from "./discovery.ts"
 import { Edge } from "./cache.ts"
 import { callbackPath, oauth } from "./oauth.ts"
 
@@ -55,10 +56,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
                   },
               })
             : new Response(null, { status: 204, headers: { "Cache-Control": "private, max-age=300" } })
-    if (path === "robots.txt")
-        return new Response(
-            `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /oauth/\nAllow: /api/avatar/\nSitemap: ${url.origin}${api.prefix}/sitemap.xml\n`,
-        )
+    if (path === "robots.txt") return robots(api, url)
     if (path === "healthz") {
         await api.store.initialize()
         await env.DB.prepare("SELECT 1").first()
@@ -121,6 +119,10 @@ export default {
             response = await handle(request, env, ctx)
         } catch (e) {
             response = requestFailure(e)
+        }
+        if (response.status >= 400 && !response.headers.has("X-Robots-Tag")) {
+            response = new Response(response.body, response)
+            response.headers.set("X-Robots-Tag", "noindex, follow")
         }
         return request.method === "HEAD"
             ? new Response(null, { status: response.status, headers: response.headers })

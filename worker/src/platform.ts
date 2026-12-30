@@ -16,6 +16,7 @@ export interface Env {
     DB: D1Database
     ASSETS: Fetcher
     GITUMI_USER?: string
+    GITUMI_PUBLIC_URL?: string
     GITUMI_TOKEN?: string
     GITUMI_OAUTH_CLIENT_ID?: string
     GITUMI_OAUTH_CLIENT_SECRET?: string

@@ -26,6 +26,7 @@ import {
 } from "lucide-react"
 import type { Feed, Issue, IssuePage } from "../../../../shared/api.ts"
 import { useUI } from "../../app/store"
+import { openIssues } from "../../app/router"
 import { useLocale } from "../../app/preferences"
 import { Avatar } from "../../components/Shell"
 import { pagePath } from "../../lib/links"
@@ -41,7 +42,6 @@ import {
     issueReference,
     issueURL,
     joinPages,
-    parseIssue,
     selectIssues,
     type IssueOrder,
     type Reference,
@@ -60,7 +60,9 @@ type Progress = { version: string; page?: IssuePage; request: number; error?: st
 function useIssues(feed: Feed) {
     const login = feed.user.login
     const refresh = useUI((s) => s.issueRefresh)
-    const version = login + "@" + feed.at + ":" + refresh
+    // A direct issue link can recreate the profile without loading a PR
+    // snapshot. Its timestamp has no bearing on the cached issue list.
+    const version = login.toLowerCase() + ":" + refresh
     const [progress, set] = useState<Progress>(() => {
         const page = cache.get(version)
         return { version, page, request: page ? 0 : 1 }
@@ -221,31 +223,15 @@ export function Issues({ feed, onItems }: { feed: Feed; onItems: (items: Issue[]
         [items, status, label, group, order, term, project],
     )
     const { groups, labels } = useMemo(() => choices(items, project), [items, project])
-    const [hash, setHash] = useState(() => location.hash)
-    useEffect(() => {
-        const sync = () => setHash(location.hash)
-        window.addEventListener("hashchange", sync)
-        window.addEventListener("popstate", sync)
-        return () => {
-            window.removeEventListener("hashchange", sync)
-            window.removeEventListener("popstate", sync)
-        }
-    }, [])
-    const target = parseIssue(hash, login)
+    const target = useUI((s) => s.issueTarget)
     const visible = target ? items.find((row) => issueKey(row) === issueKey(target)) : undefined
-    const open = useCallback(
-        (row: Reference) => {
-            history.pushState({ fromIssueList: true }, "", issuePath(login, row))
-            setHash(location.hash)
-        },
-        [login],
-    )
+    const open = useCallback((row: Reference) => openIssues(issuePath(login, row)), [login])
     const close = () => {
-        if (location.hash !== hash) return
+        if (useUI.getState().issueTarget !== target) return
         if (history.state?.fromIssueList) history.back()
         else {
             history.replaceState(null, "", pagePath(login, "issues"))
-            setHash("")
+            useUI.setState({ issueTarget: undefined, selectedIssue: undefined })
         }
     }
     const change = useCallback(

@@ -31,3 +31,15 @@ export function targetPath(name: string, instance = github) {
     const [user, ...tail] = name.split("/")
     return prefix + "/r/" + encodeURIComponent(user) + "/" + encodeURIComponent(tail.join("/"))
 }
+
+export function entryPath(
+    name: string,
+    kind: "pr" | "issues",
+    p: { repo: string; number: number },
+    instance: Instance = github,
+) {
+    const base = targetPath(name, instance) + "/" + kind + "/"
+    if (name.includes("/")) return base + p.number
+    const [owner, ...tail] = p.repo.split("/")
+    return base + encodeURIComponent(owner) + "/" + encodeURIComponent(tail.join("/")) + "/" + p.number
+}

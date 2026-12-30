@@ -5,16 +5,22 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { parseTarget, apiURL, avatarURL, gitlab, platform, remote, noun, sign } from "../lib/source"
+import { parseTarget, source } from "../lib/source"
+import { pageMetadata } from "../../../shared/seo.ts"
+import type { Issue, Feed, RepoInfo } from "../../../shared/api"
 import { useEffect } from "react"
-import { defaultChart, pagePath, prPath, routeFor, routeLogin } from "../lib/links"
-import { summary, urlFor, type Feed } from "../lib/model"
+import { defaultChart, issuePath, routeFor, routeLogin } from "../lib/links"
 import { cancelNavigation, useUI, setCurrentChanges } from "./store"
 import { cachedFeed, rememberFeed } from "../lib/requests"
 import { useLocale } from "./preferences"
+import { readInitialIssue } from "../features/issues/model"
 
+const initialPath = location.pathname
+const initiallyExcluded = !!document.querySelector('meta[name="robots"][content*="noindex"]')
 const canonicalOrigin = new URL(
-    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href || location.origin,
+    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href ||
+        document.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.content ||
+        location.origin,
 ).origin
 
 // A direct link to Issues should not spend a second search on unrelated PRs.
@@ -22,7 +28,8 @@ const canonicalOrigin = new URL(
 export function prepareIssuePage() {
     const url = new URL(location.href)
     const login = routeLogin(url)
-    if (!login || routeFor(url).tab !== "issues" || !parseTarget(login)) return
+    const route = routeFor(url)
+    if (!login || route.tab !== "issues" || !parseTarget(login)) return
     cancelNavigation()
     const ui = useUI.getState()
     const same = ui.login.toLowerCase() === login.toLowerCase()
@@ -42,6 +49,8 @@ export function prepareIssuePage() {
         login,
         feed,
         tab: "issues",
+        issueTarget: route.issue,
+        selectedIssue: readInitialIssue(login, route.issue),
         error: "",
         retryAt: undefined,
         selected: null,
@@ -71,12 +80,23 @@ export function bootFeed() {
     if (!feed?.user?.login || feed.user.login.toLowerCase() !== login.toLowerCase()) return prepareIssuePage()
     const name = feed.user.login
     const route = routeFor(url)
+    const matches =
+        route.tab === "flow" && route.number
+            ? feed.items.filter(
+                  (p) =>
+                      p.number === route.number &&
+                      (!route.repo || p.repo.toLowerCase() === route.repo.toLowerCase()),
+              )
+            : []
     rememberFeed(feed)
     setCurrentChanges(feed)
     useUI.setState({
         login: name,
         feed,
         tab: route.tab,
+        selected: matches.length === 1 ? matches[0] : null,
+        issueTarget: route.tab === "issues" ? route.issue : undefined,
+        selectedIssue: route.tab === "issues" ? readInitialIssue(name, route.issue) : undefined,
         syncView: route.tab === "timeline" && !!route.sync,
         contributions: route.tab === "stats" ? (route.contributions ?? "auto") : "auto",
         chart: route.tab === "stars" ? route.chart : defaultChart(name),
@@ -104,97 +124,52 @@ function link(rel: string, href: string, type?: string) {
     return tag
 }
 
-export function useMetadata() {
-    const feed = useUI((s) => s.feed)
-    const tab = useUI((s) => s.tab)
-    const p = useUI((s) => s.selected)
-    const { t } = useLocale()
+export function useMetadata(feed: Feed, issues: Issue[], repos?: RepoInfo[]) {
+    const section = useUI((s) => s.tab)
+    const pull = useUI((s) => s.selected)
+    const issue = useUI((s) => s.selectedIssue)
+    const target = useUI((s) => s.issueTarget)
+    const { locale } = useLocale()
     useEffect(() => {
-        if (!feed) return
         const login = feed.user.login
-        const pageName = t(
-            { flow: "公开 PR", stats: "统计分析", stars: "Star 图", timeline: "时间轴", issues: "Issues" }[
-                tab
-            ],
-        )
-        const title = p
-            ? `${p.title} · ${p.repo} ${sign}${p.number}`
-            : `${login} · ${platform} ${tab === "timeline" ? noun + " " : ""}${pageName}`
-        const url = canonicalOrigin + (p ? prPath(login, p) : pagePath(login, tab))
-        const project = !!feed.project || login.includes("/")
-        const image = canonicalOrigin + avatarURL(gitlab ? login : login.split("/")[0])
-        const stats = summary(feed.items)
-        const description = p
-            ? `@${p.author || login} · ${p.repo}${sign}${p.number} · ${p.title}`
-            : tab === "issues"
-              ? `${login} · ${platform} Issues`
-              : `${feed.project ? "" : "@"}${login} · ${pageName} · ${stats.all} ${noun} · ${t("进行中")} ${stats.open} · ${t("已合并")} ${stats.merged} · ${t("已关闭")} ${stats.closed}`
-        document.title = title
-        link("canonical", url)
-        link(
-            "alternate",
-            canonicalOrigin +
-                apiURL("rss/" + encodeURIComponent(login)) +
-                (tab === "issues" ? "?type=issues" : ""),
-            "application/rss+xml",
-        ).title = login + " · " + platform + " " + (tab === "issues" ? "Issues" : noun)
-        meta("description", description)
-        meta("og:url", url)
-        meta("og:image:alt", login)
-        for (const ns of ["og", "twitter"]) {
-            meta(ns + ":title", title)
-            meta(ns + ":description", description)
-            meta(ns + ":image", image)
+        const selected = section === "issues" ? (target ? issue : undefined) : pull
+        // A missing entry must not inherit the previous page's canonical URL.
+        if (initiallyExcluded && location.pathname === initialPath && !selected && (!issues.length || target))
+            return
+        if (section === "issues" && target && !issue) {
+            const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+            const path = canonicalOrigin + issuePath(login, target)
+            if (canonical?.href === path) return
+            const title = target.repo + " #" + target.number + " · Gitumi"
+            document.title = title
+            for (const name of ["og:title", "twitter:title"]) meta(name, title)
+            meta("og:url", path)
+            for (const name of ["description", "og:description", "twitter:description"]) meta(name, "")
+            canonical?.remove()
+            document.getElementById("structured-data")?.remove()
+            meta("robots", "noindex,follow")
+            return
         }
-        const person = {
-            "@type": project ? "SoftwareSourceCode" : "Person",
-            name: login,
-            url: remote(login),
-            ...(feed.project ? { codeRepository: remote(login), description: feed.project.description } : {}),
-            image,
-        }
-        const type = p ? "WebPage" : tab === "flow" && !feed.project ? "ProfilePage" : "CollectionPage"
-        const repos = tab === "stats" && !feed.project
-        const entries =
-            tab === "issues"
-                ? [{ name: login + " · Issues", url }]
-                : tab === "stars"
-                  ? [{ name: login, url: person.url + (feed.project || gitlab ? "" : "?tab=repositories") }]
-                  : repos
-                    ? stats.repos.map(([name]) => ({ name, url: remote(name) }))
-                    : feed.items
-                          .slice(0, 50)
-                          .map((item) => ({ name: item.title, url: canonicalOrigin + prPath(login, item) }))
-        const entity = p
-            ? {
-                  "@type": "CreativeWork",
-                  name: p.title,
-                  url: urlFor(p),
-                  author: p.author ? { "@type": "Person", name: p.author, url: remote(p.author) } : person,
-                  dateCreated: p.created,
-                  dateModified: p.updated,
-              }
-            : tab === "flow"
-              ? person
-              : {
-                    "@type": "ItemList",
-                    itemListElement: entries.map((item, i) => ({
-                        "@type": "ListItem",
-                        position: i + 1,
-                        ...item,
-                    })),
-                }
+        const data = pageMetadata({
+            origin: canonicalOrigin,
+            instance: source,
+            login,
+            locale,
+            section,
+            feed,
+            selected: selected ?? undefined,
+            issues: section === "issues" ? issues : undefined,
+            repos: section === "stars" ? repos : undefined,
+        })
+        document.title = data.title
+        document.querySelector('meta[name="robots"][content*="noindex"]')?.remove()
+        link("canonical", data.url)
+        link("alternate", data.alternate, "application/rss+xml").title = data.rssTitle
+        for (const [name, value] of Object.entries(data.tags)) meta(name, value)
         const tag = document.getElementById("structured-data") || document.createElement("script")
         tag.id = "structured-data"
         tag.setAttribute("type", "application/ld+json")
-        tag.textContent = JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": type,
-            name: title,
-            url,
-            description,
-            mainEntity: entity,
-        }).replaceAll("<", "\\u003c")
+        tag.textContent = JSON.stringify(data.schema).replaceAll("<", "\\u003c")
         if (!tag.isConnected) document.head.append(tag)
-    }, [feed, p, t, tab])
+    }, [feed, pull, issue, target, issues, repos, section, locale])
 }

@@ -134,12 +134,23 @@ function useStars(
     }
 }
 
-export default function StarStudio({ feed }: { feed: Feed }) {
+export default function StarStudio({
+    feed,
+    onRepos,
+}: {
+    feed: Feed
+    onRepos: (repos?: Catalog["repos"]) => void
+}) {
     const { t, issue, num, locale } = useLocale()
     const chart = useUI((s) => s.chart)
     const login = feed.user.login
     const available = useMemo(() => summary(feed.items).repos.map(([name]) => name), [feed.items])
     const [catalog, store] = useState<Catalog | null | undefined>(() => cachedCatalog(login))
+    useEffect(() => {
+        if (!catalog?.repos.length) return
+        onRepos(catalog.repos)
+        return () => onRepos()
+    }, [catalog, onRepos])
     const [version, refresh] = useState(0)
     const [catalogError, markCatalogError] = useState<StarEntry>()
     const skipCatalog = !!feed.project || (chart.scope === "custom" && chart.repos.length > 0)

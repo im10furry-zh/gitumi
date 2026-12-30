@@ -6,7 +6,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, memo, useState } from "react"
-import type { Issue } from "../../shared/api"
+import type { Issue, RepoInfo } from "../../shared/api"
 import { createRoot } from "react-dom/client"
 import { useDebouncedValue } from "@tanstack/react-pacer"
 import { RefreshCw } from "lucide-react"
@@ -53,6 +53,8 @@ const StarStudio = lazy(() => import("./features/stars/StarStudio"))
 const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
     useFeedEntrance(feed.user.login.toLowerCase())
     const [issueItems, setIssueItems] = useState<Issue[]>([])
+    const [starRepos, setStarRepos] = useState<RepoInfo[]>()
+    useMetadata(feed, issueItems, starRepos)
     const { tab, sort, query, days, repo, status, range, set, busy, load } = useFields(
         "tab",
         "sort",
@@ -150,7 +152,7 @@ const Dashboard = memo(function Dashboard({ feed }: { feed: Feed }) {
                     </Suspense>
                 ) : tab === "stars" ? (
                     <Suspense fallback={<div className="empty">{t("正在读取 Star 数据…")}</div>}>
-                        <StarStudio key={feed.user.login} feed={feed} />
+                        <StarStudio key={feed.user.login} feed={feed} onRepos={setStarRepos} />
                     </Suspense>
                 ) : (
                     <>
@@ -243,7 +245,6 @@ function App() {
         return () => window.removeEventListener("popstate", cancelNavigation)
     }, [])
     useRoutes()
-    useMetadata()
     useEffect(() => {
         if (issueView) return
         const current = useUI.getState()

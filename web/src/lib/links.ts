@@ -5,7 +5,17 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { parseTarget, source, sourcePrefix, targetPath, validProject } from "./source.ts"
+import { entryPath } from "../../../shared/source.ts"
+import {
+    gitlab,
+    issueNumber,
+    parseTarget,
+    source,
+    targetPath,
+    validAccount,
+    validProject,
+    type Instance,
+} from "./source.ts"
 import type { PR, Tab } from "./model.ts"
 
 export const chartNames = {
@@ -78,13 +88,30 @@ export const prHash = (p: PR) => "#pr/" + p.repo + "/" + p.number
 export function pagePath(login: string, tab: Tab = "flow") {
     return targetPath(login) + (tab === "flow" ? "" : "/" + tab)
 }
-export const prPath = (login: string, p: PR) =>
-    pagePath(login) +
-    "/pr/" +
-    (login.includes("/")
-        ? ""
-        : p.repo.split("/")[0] + "/" + encodeURIComponent(p.repo.slice(p.repo.indexOf("/") + 1)) + "/") +
-    p.number
+export const prPath = (login: string, p: PR) => entryPath(login, "pr", p, source)
+export type IssueReference = Pick<PR, "repo" | "number">
+export const issuePath = (login: string, p: IssueReference, instance = source) =>
+    entryPath(login, "issues", p, instance)
+
+// GitLab may encode multiple subgroups in the repository segment.
+function issueTarget(login: string, path: string, lab: boolean): IssueReference | null {
+    const index = path.lastIndexOf("/")
+    const number = issueNumber(path.slice(index + 1))
+    if (!number) return null
+    try {
+        const repo = decodeURIComponent(path.slice(0, index))
+        if (!validProject(repo, lab)) return null
+        if (login.includes("/") ? repo.toLowerCase() !== login.toLowerCase() : !validAccount(login, lab))
+            return null
+        return { repo, number }
+    } catch {
+        return null
+    }
+}
+export function parseIssue(hash: string, login: string, lab = gitlab): IssueReference | null {
+    return hash.startsWith("#issue/") ? issueTarget(login, hash.slice(7), lab) : null
+}
+
 export function shareUrl(login: string, hash: string) {
     if (hash.startsWith("#pr/")) {
         const last = hash.lastIndexOf("/")
@@ -98,8 +125,14 @@ export function shareUrl(login: string, hash: string) {
     return location.origin + pagePath(login) + hash
 }
 
-export function routeLogin(url: URL) {
-    const parts = url.pathname.slice(sourcePrefix.length).split("/")
+function routeParts(url: URL, instance: Instance) {
+    const prefix = instance.id ? "/s/" + instance.id : ""
+    if (!url.pathname.startsWith(prefix + "/")) return []
+    return url.pathname.slice(prefix.length).replace(/\/$/, "").split("/")
+}
+
+export function routeLogin(url: URL, instance = source) {
+    const parts = routeParts(url, instance)
     try {
         if (parts[1] === "r" && parts[3]) return decodeURIComponent(parts[2] + "/" + parts[3])
         if (parts[1] === "u" && parts[2]) return decodeURIComponent(parts[2])
@@ -108,17 +141,33 @@ export function routeLogin(url: URL) {
     }
     return url.searchParams.get("user")
 }
-export function routeFor(url: URL): Route {
+export function routeFor(url: URL, instance = source): Route {
+    const parts = routeParts(url, instance)
+    const project = parts[1] === "r"
+    const path = parts.slice(project ? 4 : 3)
+    const detail = path[0] === "issues" && path.length > 1
+    if (detail || url.hash.startsWith("#issue/")) {
+        const login = routeLogin(url, instance)
+        if (!login) return { tab: "issues" }
+        let issue
+        if (detail) {
+            if (path.length !== (project ? 2 : 4) || project !== login.includes("/")) return { tab: "issues" }
+            const ref = project ? parts[2] + "/" + parts[3] + "/" + path[1] : path.slice(1).join("/")
+            issue = issueTarget(login, ref, !!instance.id)
+        } else {
+            issue = parseIssue(url.hash, login, !!instance.id)
+        }
+        return issue ? { tab: "issues", issue } : { tab: "issues" }
+    }
     if (url.hash) return parseHash(url.hash)
-    const parts = url.pathname.slice(sourcePrefix.length).split("/")
-    const tail = parts.slice(parts[1] === "r" ? 4 : 3).join("/")
+    const tail = path.join("/")
     if (parts[1] === "r" && tail === "stars" && !url.search)
         return { tab: "stars", chart: defaultChart(parts[2] + "/" + parts[3]) }
     return parseHash(tail + url.search)
 }
 
 export type Route =
-    | { tab: "issues" }
+    | { tab: "issues"; issue?: IssueReference }
     | { tab: "stars"; chart: StarChart }
     | { tab: "stats"; contributions?: "owned" | "external" }
     | { tab: "timeline"; sync?: boolean }

@@ -237,6 +237,7 @@ export default function ThemeEditor({ initialTab }: { initialTab: DesignTab }) {
     const library = useDesign((s) => s.list)
     const dialog = useRef<HTMLDialogElement>(null)
     const fileInput = useRef<HTMLInputElement>(null)
+    const operation = useRef<AbortController | null>(null)
     const [tab, select] = useState<Panel>(initialTab)
     const [draft, edit] = useState<Design>(() => {
         const initial = currentDesign()
@@ -262,27 +263,38 @@ export default function ThemeEditor({ initialTab }: { initialTab: DesignTab }) {
     useEffect(() => {
         const el = dialog.current!
         el.showModal()
-        return () => el.close()
+        return () => {
+            operation.current?.abort()
+            operation.current = null
+            el.close()
+        }
     }, [])
-    async function run(task: () => Promise<void>) {
-        if (busy) return
+    async function run(task: (signal: AbortSignal) => Promise<void>) {
+        if (operation.current) return
+        const job = new AbortController()
+        operation.current = job
         work(true)
         warn("")
         try {
-            await task()
+            await task(job.signal)
         } catch (e) {
+            if (job.signal.aborted) return
             const msg = e instanceof Error ? e.message : ""
             warn(/[\u4e00-\u9fa5]/.test(msg) || msg.startsWith("YAML:") ? msg : "无法更新本地主题")
         } finally {
-            work(false)
+            if (operation.current === job) {
+                operation.current = null
+                work(false)
+            }
         }
     }
     function load(e: ChangeEvent<HTMLInputElement>) {
         const files = Array.from(e.target.files ?? [])
         e.target.value = ""
         if (!files.length) return
-        void run(async () => {
-            const imported = await importDesign(files)
+        void run(async (signal) => {
+            const imported = await importDesign(files, signal)
+            signal.throwIfAborted()
             edit(imported)
             validate(true)
             identify(undefined)
@@ -346,7 +358,7 @@ export default function ThemeEditor({ initialTab }: { initialTab: DesignTab }) {
                         className="control"
                         disabled={blocked}
                         title={t("导出主题")}
-                        onClick={() => void run(() => exportDesign(draft, images))}
+                        onClick={() => void run((signal) => exportDesign(draft, images, signal))}
                     >
                         <Download size={15} />
                         <span>{t("导出主题")}</span>
@@ -527,9 +539,12 @@ export default function ThemeEditor({ initialTab }: { initialTab: DesignTab }) {
                                         image={draft[tab]}
                                         change={(value) => change({ [tab]: value })}
                                         onFile={(file) =>
-                                            void run(async () =>
+                                            void run(async (signal) =>
                                                 change({
-                                                    [tab]: pictureDefaults(tab, await preparePicture(file)),
+                                                    [tab]: pictureDefaults(
+                                                        tab,
+                                                        await preparePicture(file, signal),
+                                                    ),
                                                 }),
                                             )
                                         }

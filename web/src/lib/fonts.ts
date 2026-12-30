@@ -11,40 +11,33 @@ import tc from "../assets/fonts/NotoSansTC-UI.woff2?url"
 import jp from "../assets/fonts/NotoSansJP-UI.woff2?url"
 import interLicense from "../assets/fonts/OFL-Inter.txt?raw"
 import notoLicense from "../assets/fonts/OFL-Noto.txt?raw"
+import { dataURL } from "./media"
 
 const noto = { SC: sc, TC: tc, JP: jp }
-const cached = new Map<string, Promise<string>>()
-
-async function fontData(file: string) {
-    const res = await fetch(file)
-    if (!res.ok) throw new Error("Font load failed")
-    const blob = new Blob([await res.arrayBuffer()], { type: "font/woff2" })
-    return new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result))
-        reader.onerror = () => reject(reader.error)
-        reader.readAsDataURL(blob)
-    })
-}
-async function face(name: string, file: string) {
-    if (!cached.has(file)) cached.set(file, fontData(file))
+// The browser already caches hashed font assets. Keep the larger base64
+// representation only for the lifetime of the standalone SVG.
+async function face(name: string, file: string, signal?: AbortSignal) {
     try {
-        const data = await cached.get(file)
+        const res = await fetch(file, { signal, cache: "force-cache" })
+        if (!res.ok) return ""
+        const blob = await res.blob()
+        const data = await dataURL(blob.slice(0, blob.size, "font/woff2"), signal)
         return `@font-face{font-family:'${name}';font-weight:100 900;src:url('${data}') format('woff2')}`
     } catch {
-        cached.delete(file)
+        signal?.throwIfAborted()
         return ""
     }
 }
 
 // Keep exported artwork portable. Only embed the regional subset used by this SVG.
-export async function embedFonts(svg: SVGSVGElement) {
+export async function embedFonts(svg: SVGSVGElement, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const family = svg.getAttribute("font-family") || ""
     const cjk = family.includes("UI TC") ? "TC" : family.includes("UI JP") ? "JP" : "SC"
     const needed = /[\u3000-\u9fff\uff00-\uffef]/.test(svg.textContent ?? "")
     const rules = await Promise.all([
-        face("Inter Variable", interURL),
-        needed ? face("Noto UI " + cjk, noto[cjk]) : "",
+        face("Inter Variable", interURL, signal),
+        needed ? face("Noto UI " + cjk, noto[cjk], signal) : "",
     ])
     const style = document.createElementNS(svg.namespaceURI, "style")
     style.textContent = rules.join("\n")

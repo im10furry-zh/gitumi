@@ -45,9 +45,15 @@ export class Fade extends Component<Props, object, Snapshot | null> {
     }
 
     private clear() {
-        for (const animation of this.active) animation.cancel()
+        for (const animation of this.active) {
+            animation.onfinish = animation.oncancel = null
+            animation.cancel()
+        }
         this.active = []
-        this.old.current?.replaceChildren()
+        const old = this.old.current
+        if (!old) return
+        for (const canvas of old.querySelectorAll("canvas")) canvas.width = canvas.height = 0
+        old.replaceChildren()
     }
 
     componentDidUpdate(prev: Props, _state: object, frame: Snapshot | null) {
@@ -70,7 +76,7 @@ export class Fade extends Component<Props, object, Snapshot | null> {
                 ),
             )
         }
-        after.onfinish = () => {
+        after.onfinish = after.oncancel = () => {
             if (this.active.includes(after)) this.clear()
         }
     }

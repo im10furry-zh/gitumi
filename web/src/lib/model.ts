@@ -34,13 +34,19 @@ export const themes = { night: "星月夜", sunset: "日落时分", day: "晴空
 export const layouts = { grid: "瀑布流", list: "紧凑列表", stream: "单列卡片" }
 export const urlFor = (p: PR) => requestURL(p.repo, p.number)
 export const valid = (name: string) => validAccount(name, false)
-export function summary(items: PR[]) {
+
+export function statusCounts(items: PR[]) {
     const counts = { all: items.length, open: 0, merged: 0, closed: 0 }
+    for (const p of items) counts[p.state]++
+    return counts
+}
+
+export function summary(items: PR[]) {
+    const counts = statusCounts(items)
     const repos = new Map<string, number>()
     const authors = new Set<string>()
     let comments = 0
     for (const p of items) {
-        counts[p.state]++
         if (p.author) authors.add(p.author.toLowerCase())
         repos.set(p.repo, (repos.get(p.repo) ?? 0) + 1)
         comments += p.comments

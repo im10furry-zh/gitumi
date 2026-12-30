@@ -203,12 +203,16 @@ const Item = memo(function Item({
     )
 })
 
-export function Issues({ feed, onRows }: { feed: Feed; onRows: (rows: Issue[]) => void }) {
+export function Issues({ feed, onItems }: { feed: Feed; onItems: (items: Issue[]) => void }) {
     const { t, locale, issue: translate, num } = useLocale()
     const login = feed.user.login
     const project = login.includes("/")
     const { page, loading, error, retryAt, request } = useIssues(feed)
     const items = page?.items ?? empty
+    useLayoutEffect(() => {
+        onItems(items)
+        return () => onItems(empty)
+    }, [items, onItems])
     const [selected, select] = useState<Selection>(defaults)
     const [term] = useDebouncedValue(selected.term, { wait: 150 })
     const { status, label, group, order } = selected
@@ -216,8 +220,6 @@ export function Issues({ feed, onRows }: { feed: Feed; onRows: (rows: Issue[]) =
         () => selectIssues(items, { status, label, group, order, term }, project),
         [items, status, label, group, order, term, project],
     )
-    useLayoutEffect(() => onRows(rows), [rows, onRows])
-    useEffect(() => () => onRows(empty), [onRows])
     const { groups, labels } = useMemo(() => choices(items, project), [items, project])
     const [hash, setHash] = useState(() => location.hash)
     useEffect(() => {

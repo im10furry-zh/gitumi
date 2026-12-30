@@ -6,11 +6,12 @@
  */
 
 import type { Issue, IssuePage } from "../../../../shared/api.ts"
-import { validProject } from "../../../../shared/source.ts"
-import { gitlab, issueNumber, remote } from "../../lib/source.ts"
-import { pagePath } from "../../lib/links.ts"
+import { validAccount, validProject } from "../../../../shared/source.ts"
+import { gitlab, remote } from "../../lib/source.ts"
+import { parseIssue, type IssueReference } from "../../lib/links.ts"
+export { issuePath, parseIssue } from "../../lib/links.ts"
 
-export type Reference = Pick<Issue, "repo" | "number">
+export type Reference = IssueReference
 export type ListedIssue = Issue & { fromPage?: number }
 export type IssueOrder = "updated" | "created" | "oldest" | "comments"
 export type Selection = {
@@ -23,8 +24,6 @@ export type Selection = {
 export const defaults: Selection = { status: "all", term: "", label: "", group: "", order: "updated" }
 
 export const issueKey = (p: Reference) => p.repo.toLowerCase() + "#" + p.number
-export const issuePath = (login: string, p: Reference) =>
-    pagePath(login, "issues") + "#issue/" + p.repo + "/" + p.number
 export const issueURL = (repo: string, id: number | "new", lab = gitlab) =>
     remote(repo) + (lab ? "/-/issues/" : "/issues/") + id
 export const issueApi = (login: string, query: number | Reference, summary?: ListedIssue) => {
@@ -42,21 +41,6 @@ export const issueApi = (login: string, query: number | Reference, summary?: Lis
     return "issues/" + encodeURIComponent(login) + "?" + params + source
 }
 
-export function parseIssue(hash: string, login: string, lab = gitlab): Reference | null {
-    if (!hash.startsWith("#issue/")) return null
-    const index = hash.lastIndexOf("/")
-    const number = issueNumber(hash.slice(index + 1))
-    if (!number) return null
-    try {
-        const repo = decodeURIComponent(hash.slice(7, index))
-        if (!validProject(repo, lab)) return null
-        if (login.includes("/") && repo.toLowerCase() !== login.toLowerCase()) return null
-        return { repo, number }
-    } catch {
-        return null
-    }
-}
-
 // A repository-qualified ID is unambiguous even outside the loaded pages.
 export function issueReference(term: string, login: string, lab = gitlab): Reference | null {
     const match = term.trim().match(/^(.*?)#(\d+)$/)
@@ -68,6 +52,43 @@ export function issueReference(term: string, login: string, lab = gitlab): Refer
 
 export function belongsTo(name: string, p: Issue) {
     return (name.includes("/") ? p.repo : p.author)?.toLowerCase() === name.toLowerCase()
+}
+
+// Consume the public row once. A list preview can seed the dialog but does
+// not replace its full-text request.
+export function readInitialIssue(login: string, target?: Reference): Issue | undefined {
+    const node = document.getElementById("initial-issue")
+    if (!node) return
+    node.remove()
+    if (!target || !node.textContent) return
+    try {
+        const row = JSON.parse(node.textContent) as Issue
+        if (
+            !row ||
+            typeof row.repo !== "string" ||
+            !validProject(row.repo, gitlab) ||
+            "merged" in row ||
+            row.repo.toLowerCase() !== target.repo.toLowerCase() ||
+            row.number !== target.number ||
+            typeof row.author !== "string" ||
+            !validAccount(gitlab ? row.author : row.author.replace(/\[bot\]$/, ""), gitlab) ||
+            !belongsTo(login, row) ||
+            (row.state !== "open" && row.state !== "closed") ||
+            typeof row.title !== "string" ||
+            typeof row.body !== "string" ||
+            (row.long !== undefined && typeof row.long !== "boolean") ||
+            !Array.isArray(row.labels) ||
+            !row.labels.every((label) => typeof label === "string") ||
+            !Number.isSafeInteger(row.comments) ||
+            row.comments < 0 ||
+            !Number.isFinite(Date.parse(row.created)) ||
+            !Number.isFinite(Date.parse(row.updated))
+        )
+            return
+        return row
+    } catch {
+        return
+    }
 }
 
 // Search page boundaries can shift while the visitor is scrolling. Keep the

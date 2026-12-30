@@ -28,6 +28,8 @@ export function GitHubSession() {
             const ui = useUI.getState()
             ui.set({
                 selected: null,
+                selectedIssue: undefined,
+                issueTarget: undefined,
                 busy: false,
                 error: "",
                 retryAt: undefined,

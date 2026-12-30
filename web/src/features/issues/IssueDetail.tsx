@@ -5,10 +5,11 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { ArrowUpRight, Check, CircleCheck, CircleDot, Copy, LoaderCircle, X } from "lucide-react"
 import type { Issue, IssuePage } from "../../../../shared/api.ts"
 import { useLocale } from "../../app/preferences"
+import { useUI } from "../../app/store"
 import { Avatar, Github } from "../../components/Shell"
 import { ManualCopy } from "../../components/ShareMenu"
 import { api, MemoryCache, onRequestReset, RequestError } from "../../lib/requests"
@@ -41,24 +42,39 @@ export function IssueDetail({
     const [manual, showManual] = useState(false)
     const { copy, message } = useFeedback()
     const { t, date, unit, locale, issue: translate } = useLocale()
+    const key = issueKey(target)
     const path = issueApi(login, target, summary)
-    const [saved, set] = useState<Issue | undefined>(() => cache.get(path))
+    const cacheKey = issueApi(login, target)
+    const [saved, set] = useState<Issue | undefined>(() => {
+        const seed = useUI.getState().selectedIssue
+        if (seed && belongsTo(login, seed) && issueKey(seed) === key) return seed
+        return cache.get(cacheKey)
+    })
     const details =
         saved && summary && Date.parse(saved.updated) < Date.parse(summary.updated) ? undefined : saved
     const [failure, fail] = useState<{ path: string; message: string; retryAt?: number }>()
     const error = failure?.path === path ? failure.message : ""
     const retryAt = error ? failure?.retryAt : undefined
     const [attempt, retry] = useState(0)
-    const selected = details ?? summary
+    const selected = details?.long ? (summary ?? details) : (details ?? summary)
     const dismiss = () => dismissDialog(ref.current, close)
-    const key = issueKey(target)
-    const needs = (!summary || !!summary.long) && !details
+    const needs = !selected || !!selected.long
     const url = location.origin + issuePath(login, target)
+    useLayoutEffect(() => {
+        const ui = useUI.getState()
+        if (ui.issueTarget === target && ui.selectedIssue !== selected) ui.set({ selectedIssue: selected })
+    }, [target, selected])
     useEffect(() => {
         const el = ref.current!
+        const seed = useUI.getState().selectedIssue
+        if (seed && !seed.long && issueKey(seed) === key && belongsTo(login, seed)) cache.set(cacheKey, seed)
         el.showModal()
-        return () => el.close()
-    }, [])
+        return () => {
+            el.close()
+            const ui = useUI.getState()
+            if (ui.issueTarget === target && ui.selectedIssue) ui.set({ selectedIssue: undefined })
+        }
+    }, [target, key, login, cacheKey])
     useEffect(() => {
         if (!needs || waitingForPage) return
         const controller = new AbortController()
@@ -69,7 +85,7 @@ export function IssueDetail({
                 if (row && summary && Date.parse(row.updated) < Date.parse(summary.updated)) {
                     fail({ path, message: "未能加载 Issue" })
                 } else if (row) {
-                    if (!row.long && !data.warning) cache.set(path, row)
+                    if (!row.long && !data.warning) cache.set(cacheKey, row)
                     set(row)
                 } else fail({ path, message: data.warning || "未找到此 Issue", retryAt: data.retryAt })
             })
@@ -82,7 +98,7 @@ export function IssueDetail({
                 )
             })
         return () => controller.abort()
-    }, [needs, path, key, login, attempt, waitingForPage, summary])
+    }, [needs, path, key, login, attempt, waitingForPage, summary, cacheKey])
     useEffect(() => {
         if (!retryAt) return
         const timer = window.setTimeout(

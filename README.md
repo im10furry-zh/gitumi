@@ -71,11 +71,18 @@ Anonymous browsing works out of the box. To let visitors use their own [GitHub A
 
 Gitumi requests read-only public access with no OAuth scopes. The server exchanges a PKCE authorization code once and returns the token without storing it. The tab sends authenticated requests directly to GitHub. Its token and signed-in snapshots stay in memory, separate from the public site history. Signing out, reloading or closing the tab clears the local session. Revoke the grant in [GitHub settings](https://github.com/settings/applications). Keep callback query strings and token responses out of proxy logs.
 
+## Search and link previews
+
+Gitumi serves page titles, summaries, canonical URLs, RSS links and structured data in the initial HTML. Profiles, repositories, PRs, MRs and issues have shareable paths. For example, [vitejs/vite#24653](https://gitumi.im10furry.cn/r/vitejs/vite/issues/24653) opens the issue directly. Older `#issue/…` links still work.
+
+The site publishes [robots.txt](https://gitumi.im10furry.cn/robots.txt) and a [sitemap](https://gitumi.im10furry.cn/sitemap.xml) automatically. Each configured GitLab instance has its own sitemap at `/s/<id>/sitemap.xml`. Each sitemap lists its default account or project and available public entries from its cache. Visitor searches stay out of the sitemap.
+
 ## Settings
 
 | Variable | Use |
 | --- | --- |
 | `GITUMI_USER` | GitHub username or `owner/repo` to show on the homepage. |
+| `GITUMI_PUBLIC_URL` | Public origin for canonical URLs, link previews and sitemaps, such as `https://gitumi.example`. Defaults to the request origin. |
 | `GITUMI_TOKEN` | Optional server-side GitHub token. Restrict it to public data. |
 | `GITUMI_SOURCES` | Docker path to a mounted [GitLab configuration](config/sources.example.yaml). |
 | `GITUMI_GITLAB_URL` and `GITUMI_GITLAB_DEFAULT` | Workers only. Add a public, self-managed GitLab instance using its HTTPS URL and a default user or project. |

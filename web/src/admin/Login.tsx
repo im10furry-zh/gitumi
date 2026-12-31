@@ -31,7 +31,7 @@ export function Access({ close }: { close: () => void }) {
             </code>
             <p>
                 {t(
-                    "将 GITUMI_ADMIN_TOKEN_HASH 改为密码的 SHA-256 值（64 位小写十六进制）。部署后，输入自定义密码登录。",
+                    "可直接在 GITUMI_ADMIN_TOKEN_HASH 中填写 8 至 256 个字符的密码，部署后用同一密码登录。64 位十六进制值会按 SHA-256 哈希处理。",
                 )}
             </p>
             <p>{t("令牌遗失时，请在部署端重置。")}</p>
@@ -108,7 +108,7 @@ export function Login() {
                                     name="token"
                                     disabled={!!action || !!remaining}
                                     required
-                                    maxLength={256}
+                                    maxLength={512}
                                     spellCheck={false}
                                     autoCapitalize="off"
                                 />

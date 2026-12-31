@@ -23,11 +23,12 @@ export const messages = {
         "遺失權杖時，請在部署端重設。",
         "トークンを紛失した場合はデプロイ環境で再設定してください。",
     ],
-    "将 GITUMI_ADMIN_TOKEN_HASH 改为密码的 SHA-256 值（64 位小写十六进制）。部署后，输入自定义密码登录。": [
-        "For a custom password, set GITUMI_ADMIN_TOKEN_HASH to its SHA-256 digest (64 lowercase hex characters). After deployment, sign in with the password itself.",
-        "自訂密碼時，將 GITUMI_ADMIN_TOKEN_HASH 改為密碼的 SHA-256 值（64 位小寫十六進位）。部署後，輸入密碼登入。",
-        "独自のパスワードを使うには、GITUMI_ADMIN_TOKEN_HASH にパスワードの SHA-256 値（小文字の16進数64桁）を設定します。デプロイ後はパスワードでログインしてください。",
-    ],
+    "可直接在 GITUMI_ADMIN_TOKEN_HASH 中填写 8 至 256 个字符的密码，部署后用同一密码登录。64 位十六进制值会按 SHA-256 哈希处理。":
+        [
+            "Set GITUMI_ADMIN_TOKEN_HASH directly to a password of 8 to 256 characters. After deploying, sign in with that password. Gitumi treats 64 hexadecimal digits as a SHA-256 digest.",
+            "可直接在 GITUMI_ADMIN_TOKEN_HASH 中填入 8 至 256 個字元的密碼，部署後用同一密碼登入。64 位十六進位值會視為 SHA-256 雜湊。",
+            "GITUMI_ADMIN_TOKEN_HASH に 8～256 文字のパスワードを直接設定できます。デプロイ後は同じパスワードでログインしてください。64 桁の 16 進数は SHA-256 ハッシュとして扱います。",
+        ],
     部署文档: ["Setup guide", "部署文件", "設定ガイド"],
     返回首页: ["Home", "返回首頁", "ホーム"],
     管理员菜单: ["Admin menu", "管理員選單", "管理メニュー"],

@@ -6,7 +6,7 @@
  */
 
 import type { Env } from "../platform.ts"
-import { adminOrigin } from "./crypto.ts"
+import { adminEnvironment, adminOrigin } from "./crypto.ts"
 import { change } from "./config.ts"
 import { authenticate, login, logout } from "./session.ts"
 import { AdminError, configuration, initialize, limit, state } from "./store.ts"
@@ -108,7 +108,7 @@ async function route(request: Request, url: URL, env: Env) {
 
 export async function admin(request: Request, url: URL, env: Env) {
     try {
-        return await route(request, url, env)
+        return await route(request, url, await adminEnvironment(env))
     } catch (error) {
         const failure =
             error instanceof AdminError

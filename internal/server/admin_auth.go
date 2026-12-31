@@ -28,12 +28,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	adminCookie = "__Host-gitumi-admin"
-	sessionIdle = 30 * 60
-	sessionLife = 8 * 60 * 60
+	adminCookie         = "__Host-gitumi-admin"
+	adminCredentialName = "GITUMI_ADMIN_TOKEN_HASH"
+	sessionIdle         = 30 * 60
+	sessionLife         = 8 * 60 * 60
 )
 
 type adminSite struct {
@@ -84,11 +86,36 @@ func secretText(name string) (string, bool, error) {
 		return "", true, errAdminConfig
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, 256))
-	if err != nil || len(data) == 256 {
+	limit := 256
+	if name == adminCredentialName {
+		limit = 256*utf8.UTFMax + 3 // Allow a trailing CRLF and detect overflow.
+	}
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)))
+	if err != nil || len(data) == limit {
 		return "", true, errAdminConfig
 	}
+	if name == adminCredentialName {
+		return strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r"), true, nil
+	}
 	return strings.TrimSpace(string(data)), true, nil
+}
+
+func adminDigest() ([]byte, error) {
+	raw, _, err := secretText(adminCredentialName)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimSpace(raw)
+	if len(trimmed) == sha256.Size*2 {
+		if value, err := hex.DecodeString(trimmed); err == nil {
+			return value, nil
+		}
+	}
+	if !utf8.ValidString(raw) || utf8.RuneCountInString(trimmed) < 8 || utf8.RuneCountInString(raw) > 256 || strings.ContainsAny(raw, "\r\n\x00") {
+		return nil, errAdminConfig
+	}
+	digest := sha256.Sum256([]byte(raw))
+	return digest[:], nil
 }
 
 func deploymentSecret(name string) ([]byte, error) {
@@ -117,7 +144,7 @@ func newAdmin(root *app) (*adminSite, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host {
 		return nil, errAdminConfig
 	}
-	digest, err := deploymentSecret("GITUMI_ADMIN_TOKEN_HASH")
+	digest, err := adminDigest()
 	if err != nil {
 		return nil, err
 	}

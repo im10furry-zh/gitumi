@@ -116,7 +116,13 @@ test("Admin is opt-in and confined to the configured site", async () => {
         { GITUMI_PUBLIC_URL: "https://preview.example" },
         { GITUMI_PUBLIC_URL: "http://gitumi.example" },
         { GITUMI_NOTIFY_KEY: "" },
+        { GITUMI_NOTIFY_KEY: "not-an-encryption-key" },
         { GITUMI_ADMIN_TOKEN_HASH: "short" },
+        { GITUMI_ADMIN_TOKEN_HASH: "     short     " },
+        { GITUMI_ADMIN_TOKEN_HASH: "🔑".repeat(7) },
+        { GITUMI_ADMIN_TOKEN_HASH: "a".repeat(257) },
+        { GITUMI_ADMIN_TOKEN_HASH: "one line\nmore" },
+        { GITUMI_ADMIN_TOKEN_HASH: env.GITUMI_NOTIFY_KEY.toUpperCase() },
     ]) {
         for (const path of ["/admin", "/admin/", "/admin.html", "/api/admin/state"]) {
             const r = await call(path, {}, { ...env, ...override })
@@ -134,6 +140,29 @@ test("Admin is opt-in and confined to the configured site", async () => {
     assert.equal((await send("login", { token }, { Origin: "https://other.example" })).status, 403)
     assert.equal((await send("login", { token: "x".repeat(9000) })).status, 413)
     assert.equal(calls.length, 0)
+})
+
+test("a direct Worker secret signs in without treating a digest as a second password", async () => {
+    await login()
+    const password = " 临时密码@Example! "
+    const hash = await digest(password)
+    const bindings = Object.freeze({ ...env, GITUMI_ADMIN_TOKEN_HASH: password })
+    const get = (settings) => call("/api/admin/state", { headers: session }, settings)
+    assert.equal((await call("/admin", {}, bindings)).status, 200)
+    assert.equal((await get(bindings)).status, 401)
+    for (const wrong of [token, hash, password.trim()])
+        assert.equal((await send("login", { token: wrong }, {}, bindings)).status, 401)
+    const response = await send("login", { token: password }, {}, bindings)
+    assert.equal(response.status, 200)
+    const body = await response.text()
+    assert.ok(!body.includes(password) && !body.includes(hash))
+    session = { Cookie: response.headers.get("set-cookie").split(";")[0] }
+    assert.equal((await get(bindings)).status, 200)
+    const legacy = { ...bindings, GITUMI_ADMIN_TOKEN_HASH: hash.toUpperCase() }
+    assert.equal((await get(legacy)).status, 200)
+    assert.equal((await send("login", { token: legacy.GITUMI_ADMIN_TOKEN_HASH }, {}, legacy)).status, 401)
+    assert.equal((await send("login", { token: password }, {}, legacy)).status, 200)
+    assert.equal((await get({ ...bindings, GITUMI_ADMIN_TOKEN_HASH: "another@password" })).status, 401)
 })
 
 test("changing only the digest enables a custom password and revokes the old token and session", async () => {

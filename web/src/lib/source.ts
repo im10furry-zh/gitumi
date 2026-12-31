@@ -38,6 +38,17 @@ export const validAccount = (name: string, lab = gitlab) => account(name, lab)
 export const validProject = (name: string, lab = gitlab) => project(name, lab)
 export const targetPath = (name: string, instance = source) => path(name, instance)
 
+export function withoutRecent(recent: string[], name: string) {
+    const key = name.toLowerCase()
+    return recent.filter((entry) => entry.toLowerCase() !== key)
+}
+
+export function recentAfterVisit(recent: string[] | undefined, name: string, restoring?: string) {
+    // An empty history can be intentional. Only the first visit starts without a saved list.
+    if (recent && restoring?.toLowerCase() === name.toLowerCase()) return recent
+    return [name, ...withoutRecent(recent ?? [], name)].slice(0, 6)
+}
+
 export function issueNumber(raw: string) {
     return /^[1-9]\d{0,9}$/.test(raw) && Number(raw) <= 2147483647 ? Number(raw) : null
 }

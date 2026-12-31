@@ -577,6 +577,11 @@ export const messages: Record<string, readonly [string, string, string]> = {
     "本地快照 · {time}": ["Cached at {time}", "本機快照 · {time}", "ローカル記録 · {time}"],
     全部贡献者: ["All contributors", "全部貢獻者", "すべての貢献者"],
     最近查看: ["Recently viewed", "最近查看", "最近表示した項目"],
+    "从最近查看中删除 {name}": [
+        "Remove {name} from recently viewed",
+        "從最近查看中刪除 {name}",
+        "最近表示した項目から {name} を削除",
+    ],
     开发者: ["Developer", "開發者", "開発者"],
     开发者主页: ["Developer profile", "開發者主頁", "開発者プロフィール"],
     数据源: ["Source", "資料來源", "データソース"],

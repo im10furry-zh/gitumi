@@ -5,7 +5,7 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { parseTarget, storageSuffix } from "../lib/source"
+import { parseTarget, recentAfterVisit, storageSuffix } from "../lib/source"
 import type { Issue } from "../../../shared/api"
 import {
     api,
@@ -53,7 +53,7 @@ export interface Settings {
     theme: Theme | "system"
     language: Preference
     layout: Layout
-    recent: string[]
+    recent?: string[]
     descriptions: boolean
     labels: boolean
     login: string
@@ -107,7 +107,6 @@ export const useUI = create<UI>()(
             card: "paper",
             chart: initialChart,
             login: "im10furry-zh",
-            recent: [],
             descriptions: true,
             labels: true,
             feed: null,
@@ -152,11 +151,11 @@ export const useUI = create<UI>()(
                             routeLogin(new URL(location.href))?.toLowerCase() !== user.toLowerCase()
                         )
                             history.pushState(null, "", pagePath(user))
-                        const selected = get().selected
-                        const recent = [user, ...prev.recent.filter((x) => x !== user)].slice(0, 6)
+                        const { selected, recent } = get()
+                        const restoring = mode === "cache" && prev.feed?.id ? undefined : prev.login
                         set({
                             feed,
-                            recent,
+                            recent: recentAfterVisit(recent, user, restoring),
                             login: user,
                             ...(change ? { issueTarget: undefined, selectedIssue: undefined } : {}),
                             busy: false,

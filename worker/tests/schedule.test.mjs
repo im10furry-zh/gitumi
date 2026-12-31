@@ -129,6 +129,8 @@ async function fixture(t, rules = [{}]) {
 
 test("baseline, concurrent cron invocations and overlapping subjects produce one public merge", async (t) => {
     const f = await fixture(t, [{}, { subject: "alice" }, { subject: "ORG/APP" }])
+    // An existing sealed bot must still work when the login secret changes format.
+    f.env.GITUMI_ADMIN_TOKEN_HASH = "test-only@password"
     await f.tick()
     assert.equal(f.calls.length, 0)
     const merged = merge()

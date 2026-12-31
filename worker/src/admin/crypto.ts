@@ -10,6 +10,18 @@ import type { Env } from "../platform.ts"
 const encoder = new TextEncoder()
 const keyFormat = /^[0-9a-f]{64}$/
 
+// Normalize only the admin credential. A configured digest is never a second
+// valid password, and the original Worker bindings must stay unchanged.
+export async function adminEnvironment(env: Env): Promise<Env> {
+    const value = env.GITUMI_ADMIN_TOKEN_HASH
+    if (!value || keyFormat.test(value)) return env
+    const trimmed = value.trim()
+    if (/^[0-9a-f]{64}$/i.test(trimmed)) return { ...env, GITUMI_ADMIN_TOKEN_HASH: trimmed.toLowerCase() }
+    if (Array.from(trimmed).length < 8 || Array.from(value).length > 256 || /[\r\n\0]/.test(value))
+        return { ...env, GITUMI_ADMIN_TOKEN_HASH: undefined }
+    return { ...env, GITUMI_ADMIN_TOKEN_HASH: await digest(value) }
+}
+
 export function adminOrigin(env: Env) {
     if (
         env.GITUMI_ADMIN_ENABLED !== "true" ||

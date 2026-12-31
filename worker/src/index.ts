@@ -14,7 +14,6 @@ import { robots, sitemap } from "./discovery.ts"
 import { Edge } from "./cache.ts"
 import { callbackPath, oauth } from "./oauth.ts"
 import { admin } from "./admin/http.ts"
-import { adminOrigin } from "./admin/crypto.ts"
 import { schedule } from "./admin/schedule.ts"
 
 async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
@@ -118,7 +117,7 @@ async function handle(request: Request, env: Env, ctx?: ExecutionContext) {
 
 export default {
     async scheduled(_event: ScheduledController, env: Env) {
-        if (adminOrigin(env)) await schedule(env)
+        await schedule(env)
     },
     async fetch(request: Request, env: Env, ctx?: ExecutionContext) {
         let response: Response

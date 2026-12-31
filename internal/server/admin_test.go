@@ -252,6 +252,41 @@ func TestAdminSiteAndProxy(t *testing.T) {
 	}
 }
 
+func TestAdminDirectPassword(t *testing.T) {
+	f := setupAdmin(t)
+	f.loginOwner()
+	password := " 临时密码@Example! "
+	hash := fmt.Sprintf("%X", sha256.Sum256([]byte(password)))
+	reload := func() {
+		t.Helper()
+		site, err := newAdmin(f.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.adminSite = site
+		f.now = func() time.Time { return f.stamp }
+	}
+	for _, invalid := range []string{"", "   short   ", strings.Repeat("🔑", 7), strings.Repeat("a", 257), "line one\nmore", strings.ToUpper(os.Getenv("GITUMI_NOTIFY_KEY"))} {
+		t.Setenv("GITUMI_ADMIN_TOKEN_HASH", invalid)
+		if _, err := newAdmin(f.root); err == nil {
+			t.Fatal("invalid administrator credential accepted")
+		}
+	}
+	t.Setenv("GITUMI_ADMIN_TOKEN_HASH", password)
+	reload()
+	f.check(401, f.request("state", nil))
+	for _, wrong := range []string{f.token, hash, strings.TrimSpace(password)} {
+		f.check(401, f.request("login", map[string]string{"token": wrong}))
+	}
+	f.token = password
+	f.loginOwner()
+	t.Setenv("GITUMI_ADMIN_TOKEN_HASH", hash)
+	reload()
+	f.check(200, f.request("state", nil))
+	f.check(401, f.request("login", map[string]string{"token": hash}))
+	f.loginOwner()
+}
+
 func TestAdminCustomPassword(t *testing.T) {
 	f := setupAdmin(t)
 	f.loginOwner()

@@ -8,7 +8,7 @@
 import { github, type Instance } from "../../../shared/source.ts"
 import { ApiError, instances, nowSeconds, Platform, type Env } from "../platform.ts"
 import { collect, type Stream } from "./collect.ts"
-import { adminOrigin } from "./crypto.ts"
+import { adminEnvironment, adminOrigin } from "./crypto.ts"
 import { deliver } from "./feishu.ts"
 import { message, type Notice } from "./messages.ts"
 import { digestAt, Outbox, type Pending, type Progress, type Row, type State } from "./outbox.ts"
@@ -214,7 +214,8 @@ async function flush(
     })
 }
 
-export async function schedule(env: Env) {
+export async function schedule(bindings: Env) {
+    const env = await adminEnvironment(bindings)
     const origin = adminOrigin(env)
     if (!origin) return
     await sweep(env)

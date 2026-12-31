@@ -292,9 +292,8 @@ func (a *adminSite) login(w http.ResponseWriter, r *http.Request, ip string) (ad
 	if err := adminJSON(w, r, &in); err != nil {
 		return adminSession{}, err
 	}
-	raw, err := base64.RawURLEncoding.Strict().DecodeString(in.Token)
 	digest := sha256.Sum256([]byte(in.Token))
-	if subtle.ConstantTimeCompare(digest[:], a.digest) != 1 || err != nil || len(raw) != 32 || len(in.Token) != 43 {
+	if strings.TrimSpace(in.Token) == "" || subtle.ConstantTimeCompare(digest[:], a.digest) != 1 {
 		return adminSession{}, errUnauthorized
 	}
 	token := adminRandom(32)

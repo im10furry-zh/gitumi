@@ -38,7 +38,7 @@ func badAdminInput(reason string) *adminError {
 var (
 	errAdminConflict = &adminError{status: http.StatusConflict, message: "配置已变更，请刷新后重试"}
 	errAdminOrigin   = &adminError{status: http.StatusForbidden, message: "请求验证失败，请刷新后重试"}
-	errUnauthorized  = &adminError{status: http.StatusUnauthorized, message: "请使用有效的管理令牌登录"}
+	errUnauthorized  = &adminError{status: http.StatusUnauthorized, message: "请使用有效的管理密码或令牌登录"}
 	errAdminInput    = badAdminInput("请检查填写的内容")
 	errAdminPaused   = badAdminInput("请先恢复全局发送")
 )

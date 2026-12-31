@@ -252,6 +252,33 @@ func TestAdminSiteAndProxy(t *testing.T) {
 	}
 }
 
+func TestAdminCustomPassword(t *testing.T) {
+	f := setupAdmin(t)
+	f.loginOwner()
+	password := " 测试用 passphrase! 🗝️ "
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(password)))
+	t.Setenv("GITUMI_ADMIN_TOKEN_HASH", hash)
+	site, err := newAdmin(f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.adminSite = site
+	f.now = func() time.Time { return f.stamp }
+	f.check(401, f.request("state", nil))
+	for _, wrong := range []string{f.token, hash, strings.TrimSpace(password)} {
+		f.check(401, f.request("login", map[string]string{"token": wrong}))
+	}
+	f.token = password
+	f.loginOwner()
+	f.check(200, f.request("state", nil))
+
+	for _, blank := range []string{"", "   "} {
+		digest := sha256.Sum256([]byte(blank))
+		f.digest = digest[:]
+		f.check(401, f.request("login", map[string]string{"token": blank}))
+	}
+}
+
 func TestAdminLoginBudget(t *testing.T) {
 	f := setupAdmin(t)
 	r := f.request("login", map[string]string{"token": f.token})

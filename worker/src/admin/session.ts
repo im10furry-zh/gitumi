@@ -27,10 +27,12 @@ export async function login(env: Env, request: Request, token: unknown) {
     const bucket = "login:" + (await mac(env, "source", source))
     await limit(env, "login", 60, 60)
     await limit(env, bucket, 5, 900)
-    const text = typeof token === "string" ? token.trim() : ""
-    const actual = await digest(text)
-    if (!equal(actual, env.GITUMI_ADMIN_TOKEN_HASH!) || !/^[a-zA-Z0-9_-]{43}$/.test(text))
-        throw new AdminError("管理令牌无效", 401)
+    if (
+        typeof token !== "string" ||
+        !token.trim() ||
+        !equal(await digest(token), env.GITUMI_ADMIN_TOKEN_HASH!)
+    )
+        throw new AdminError("管理密码或令牌无效", 401)
     const value = random()
     const id = await sessionID(env, value)
     const now = seconds()

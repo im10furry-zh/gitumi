@@ -5,7 +5,7 @@
  *   See the LICENSE file in the project root for details.
  */
 
-import { parseTarget, source } from "../lib/source"
+import { parseTarget, recentAfterVisit, source } from "../lib/source"
 import { pageMetadata } from "../../../shared/seo.ts"
 import type { Issue, Feed, RepoInfo } from "../../../shared/api"
 import { useEffect } from "react"
@@ -55,7 +55,7 @@ export function prepareIssuePage() {
         retryAt: undefined,
         selected: null,
         failedSubject: undefined,
-        recent: [login, ...ui.recent.filter((n) => n.toLowerCase() !== login.toLowerCase())].slice(0, 6),
+        recent: recentAfterVisit(ui.recent, login, ui.login),
         ...(!same || !ui.feed ? { chart: defaultChart(login), contributions: "auto", syncView: false } : {}),
     })
 }
@@ -100,7 +100,7 @@ export function bootFeed() {
         syncView: route.tab === "timeline" && !!route.sync,
         contributions: route.tab === "stats" ? (route.contributions ?? "auto") : "auto",
         chart: route.tab === "stars" ? route.chart : defaultChart(name),
-        recent: [name, ...saved.recent.filter((x) => x !== name)].slice(0, 6),
+        recent: recentAfterVisit(saved.recent, name, saved.login),
     })
 }
 

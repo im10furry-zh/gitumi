@@ -44,7 +44,17 @@ import {
 } from "lucide-react"
 import type { Issue } from "../../../shared/api"
 import { useUI, useFields } from "../app/store"
-import { apiURL, avatarURL, gitlab, source, sources, targetPath, parseTarget, remote } from "../lib/source"
+import {
+    apiURL,
+    avatarURL,
+    gitlab,
+    source,
+    sources,
+    targetPath,
+    parseTarget,
+    remote,
+    withoutRecent,
+} from "../lib/source"
 import { useFeedback } from "../lib/clipboard"
 import { GitHubSession } from "../features/github/GitHubSession"
 import { ReadmeButton } from "./Repository"
@@ -235,9 +245,63 @@ export function Option({
     )
 }
 
+function RecentOption({
+    name,
+    current,
+    onSelect,
+    onRemove,
+}: {
+    name: string
+    current: boolean
+    onSelect: () => void
+    onRemove: () => void
+}) {
+    const { t } = useLocale()
+    const label = t("从最近查看中删除 {name}", { name })
+    const [ready, setReady] = useState(false)
+    const timer = useRef(0)
+    useEffect(() => () => window.clearTimeout(timer.current), [])
+    function cancel() {
+        window.clearTimeout(timer.current)
+        setReady(false)
+    }
+    return (
+        <div
+            className="recent-option"
+            data-ready={ready || undefined}
+            onPointerEnter={(e) => {
+                if (e.pointerType !== "touch") timer.current = window.setTimeout(() => setReady(true), 600)
+            }}
+            onPointerLeave={cancel}
+            onPointerCancel={cancel}
+        >
+            <button type="button" className="option" onClick={onSelect}>
+                {name.includes("/") ? <FolderGit2 size={16} /> : <UserRound size={16} />}
+                <span>{name}</span>
+                {current && <Check size={14} />}
+            </button>
+            <button
+                type="button"
+                className="remove-recent"
+                title={label}
+                aria-label={label}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onRemove}
+            >
+                <Trash2 size={15} />
+            </button>
+        </div>
+    )
+}
+
 function Account() {
     const { t } = useLocale()
-    const { login, load, recent, loadingSubject } = useFields("login", "load", "recent", "loadingSubject")
+    const {
+        login,
+        load,
+        recent = [],
+        loadingSubject,
+    } = useFields("login", "load", "recent", "loadingSubject")
     const [text, change] = useState("")
     const [open, toggle] = useState(false)
     const field = useRef<HTMLInputElement>(null)
@@ -350,11 +414,16 @@ function Account() {
                         <>
                             <small>{t("最近查看")}</small>
                             {last.map((n) => (
-                                <button type="button" key={n} className="option" onClick={() => submit(n)}>
-                                    {n.includes("/") ? <FolderGit2 size={16} /> : <UserRound size={16} />}
-                                    <span>{n}</span>
-                                    {login === n && <Check size={14} />}
-                                </button>
+                                <RecentOption
+                                    key={n}
+                                    name={n}
+                                    current={login.toLowerCase() === n.toLowerCase()}
+                                    onSelect={() => submit(n)}
+                                    onRemove={() => {
+                                        field.current?.focus({ preventScroll: true })
+                                        useUI.setState({ recent: withoutRecent(recent, n) })
+                                    }}
+                                />
                             ))}
                         </>
                     )}

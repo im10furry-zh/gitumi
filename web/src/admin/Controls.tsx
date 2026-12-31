@@ -103,7 +103,7 @@ export function ErrorAlert({ login = false }: { login?: boolean }) {
         error.status === 429
             ? ""
             : error.status === 401
-              ? t(login ? "管理令牌无效" : "登录已过期，请重新登录。")
+              ? t(login ? "管理密码或令牌无效" : "登录已过期，请重新登录。")
               : conflict
                 ? t("配置已变更，请刷新后重试。")
                 : text(error.message) || t("操作未完成，请重试。")

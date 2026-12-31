@@ -8,7 +8,7 @@
 export const messages = {
     管理后台: ["Admin", "管理後台", "管理画面"],
     登录管理后台: ["Admin sign in", "登入管理後台", "管理画面にログイン"],
-    管理令牌: ["Admin token", "管理權杖", "管理トークン"],
+    管理密码或令牌: ["Admin password or token", "管理密碼或權杖", "管理パスワードまたはトークン"],
     "如何获取？": ["Where do I find it?", "如何取得？", "取得方法"],
     登录: ["Sign in", "登入", "ログイン"],
     退出登录: ["Sign out", "登出", "ログアウト"],
@@ -22,6 +22,11 @@ export const messages = {
         "Reset a lost token from your deployment environment.",
         "遺失權杖時，請在部署端重設。",
         "トークンを紛失した場合はデプロイ環境で再設定してください。",
+    ],
+    "将 GITUMI_ADMIN_TOKEN_HASH 改为密码的 SHA-256 值（64 位小写十六进制）。部署后，输入自定义密码登录。": [
+        "For a custom password, set GITUMI_ADMIN_TOKEN_HASH to its SHA-256 digest (64 lowercase hex characters). After deployment, sign in with the password itself.",
+        "自訂密碼時，將 GITUMI_ADMIN_TOKEN_HASH 改為密碼的 SHA-256 值（64 位小寫十六進位）。部署後，輸入密碼登入。",
+        "独自のパスワードを使うには、GITUMI_ADMIN_TOKEN_HASH にパスワードの SHA-256 値（小文字の16進数64桁）を設定します。デプロイ後はパスワードでログインしてください。",
     ],
     部署文档: ["Setup guide", "部署文件", "設定ガイド"],
     返回首页: ["Home", "返回首頁", "ホーム"],
@@ -162,7 +167,11 @@ export const messages = {
     同步: ["Sync", "同步", "同期"],
     暂无发送记录: ["No deliveries", "暫無傳送記錄", "送信履歴はありません"],
     "请在 {time} 后重试": ["Retry in {time}", "{time} 後重試", "{time} 後に再試行"],
-    管理令牌无效: ["Invalid admin token", "管理權杖無效", "管理トークンが無効です"],
+    管理密码或令牌无效: [
+        "Invalid password or token",
+        "管理密碼或權杖無效",
+        "パスワードまたはトークンが無効です",
+    ],
     部署配置: ["Deployment", "部署設定", "デプロイ設定"],
     未配置: ["Not set", "未設定", "未設定"],
     "请在部署端管理此机器人。": [

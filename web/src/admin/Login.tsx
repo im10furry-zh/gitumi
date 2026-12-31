@@ -29,6 +29,11 @@ export function Access({ close }: { close: () => void }) {
                 node tools/admin.mjs {docker ? "docker" : "cloudflare"} {location.origin}
                 {docker ? " --proxy=<IP>" : ""}
             </code>
+            <p>
+                {t(
+                    "将 GITUMI_ADMIN_TOKEN_HASH 改为密码的 SHA-256 值（64 位小写十六进制）。部署后，输入自定义密码登录。",
+                )}
+            </p>
             <p>{t("令牌遗失时，请在部署端重置。")}</p>
             <div className="dialogFoot">
                 <a
@@ -59,7 +64,7 @@ export function Login() {
         const input = event.currentTarget.elements.namedItem("token") as HTMLInputElement
         if (remaining || !input.value.trim() || action) return
         attempt(true)
-        void run("login", { token: input.value.trim() })
+        void run("login", { token: input.value })
         input.value = ""
     }
     const waiting = data === undefined && !error
@@ -84,7 +89,7 @@ export function Login() {
                     ) : (
                         <form method="post" autoComplete="off" onSubmit={login}>
                             <div className="secretLabel">
-                                <label htmlFor="admin-token">{t("管理令牌")}</label>
+                                <label htmlFor="admin-token">{t("管理密码或令牌")}</label>
                                 <button
                                     type="button"
                                     className="link"
@@ -99,7 +104,7 @@ export function Login() {
                                 <input
                                     id="admin-token"
                                     type="password"
-                                    autoComplete="off"
+                                    autoComplete="current-password"
                                     name="token"
                                     disabled={!!action || !!remaining}
                                     required

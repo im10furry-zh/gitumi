@@ -86,6 +86,8 @@ docker compose -f compose.yaml -f .gitumi-admin/compose.yaml up -d --build --for
 
 保存终端仅显示一次的管理令牌。首次初始化生成独立随机令牌和通知密钥，向 Worker Secrets 或 Compose Secrets 写入令牌校验值与通知密钥。不要在 CI 里运行初始化命令。Docker 更新时继续使用上面的两个 Compose 文件，保护并备份 `.gitumi-admin/`。如需重置登录令牌，在初始化命令后加 `--reset-token`。旧会话随即失效，Docker 需重建容器。保留通知密钥，丢失后需要重新接入机器人。
 
+**自定义管理密码**　已初始化的站点只需替换 `GITUMI_ADMIN_TOKEN_HASH`（Docker 对应 `.gitumi-admin/token-hash`）。将密码按 UTF-8 编码，不附加换行，计算 SHA-256，保存为 64 位小写十六进制。保留 `GITUMI_NOTIFY_KEY`。部署 Worker 或重建容器后，在 `/admin` 输入自定义密码登录，首尾空格也计入密码。原令牌和旧会话随即失效。SHA-256 校验值没有加盐，请使用密码管理器生成的长随机密码，避免复用。
+
 1. 在飞书群内添加[自定义机器人](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot?lang=zh-CN)，打开签名校验。登录本站 `/admin`，填写机器人备注、Webhook 和签名密钥，点击「保存并测试」。输入群内收到的六位验证码确认接入。
 2. 选择订阅对象和接收类型。首次采集只建基线，此后每 15 分钟检查一次。可选发现后发送或每天 09:00（UTC+8）汇总。轮询可能遗漏两轮之间的短暂变化。暂停后恢复仅处理新动态。
 3. 也可由部署者通过机密变量 `GITUMI_FEISHU_WEBHOOK` 预置一个机器人，建议同时设置 `GITUMI_FEISHU_SECRET`。只有这种方式允许不配置签名。更换地址会暂停关联规则。预置本身不会发消息。Docker 可以用同名加 `_FILE` 的变量挂载凭据文件。

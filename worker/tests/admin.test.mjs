@@ -136,6 +136,25 @@ test("Admin is opt-in and confined to the configured site", async () => {
     assert.equal(calls.length, 0)
 })
 
+test("changing only the digest enables a custom password and revokes the old token and session", async () => {
+    await login()
+    const password = " 测试用 passphrase! 🗝️ "
+    const hash = await digest(password)
+    const bindings = { ...env, GITUMI_ADMIN_TOKEN_HASH: hash }
+    assert.equal((await call("/api/admin/state", { headers: session }, bindings)).status, 401)
+    for (const wrong of [token, hash, password.trim()])
+        assert.equal((await send("login", { token: wrong }, {}, bindings)).status, 401)
+    const response = await send("login", { token: password }, {}, bindings)
+    assert.equal(response.status, 200)
+    assert.ok(response.headers.has("Set-Cookie"))
+    const body = await response.text()
+    assert.ok(!body.includes(password) && !body.includes(hash))
+    for (const blank of ["", "   ", null]) {
+        const empty = { ...env, GITUMI_ADMIN_TOKEN_HASH: await digest(blank ?? "") }
+        assert.equal((await send("login", { token: blank }, {}, empty)).status, 401)
+    }
+})
+
 test("D1 reserves login attempts atomically, enforces cooldown and releases expired slots", async () => {
     const failed = await Promise.all(Array.from({ length: 6 }, () => send("login", { token: "not-a-token" })))
     assert.equal(failed.filter((r) => r.status === 401).length, 5)

@@ -7,7 +7,14 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
-import { parseTarget, targetPath, github, validProject } from "../src/lib/source.ts"
+import {
+    parseTarget,
+    targetPath,
+    github,
+    validProject,
+    recentAfterVisit,
+    withoutRecent,
+} from "../src/lib/source.ts"
 import { parseHash, routeFor, routeLogin, prPath, uniqueRepos } from "../src/lib/links.ts"
 import { periodsIn, inPeriod } from "../src/features/timeline/calendar.ts"
 import { trackCount, trackWidths, pack, excerpt } from "../src/features/feed/masonry.ts"
@@ -29,6 +36,17 @@ const sample = {
     comments: 2,
     author: "Dee",
 }
+test("removing recent subjects preserves order and survives restoring the active page", () => {
+    const original = ["Dee", "org/project", "org", "ORG/Project", "dee/tools", "Sam"]
+    const remaining = withoutRecent(original, "org/project")
+    assert.deepEqual(remaining, ["Dee", "org", "dee/tools", "Sam"])
+    assert.deepEqual(recentAfterVisit(remaining, "Org/Project", "org/project"), remaining)
+    assert.deepEqual(recentAfterVisit(remaining, "org/project"), ["org/project", ...remaining])
+    assert.deepEqual(recentAfterVisit([], "Dee", "dee"), [])
+    assert.deepEqual(recentAfterVisit(undefined, "Dee", "dee"), ["Dee"])
+    assert.deepEqual(recentAfterVisit(original, "new", "Dee"), ["new", ...original.slice(0, 5)])
+})
+
 test("account, GitHub project, and registered nested GitLab project", () => {
     assert.deepEqual(parseTarget(" @Alice "), { name: "Alice", instance: github, project: false })
     for (const input of [
